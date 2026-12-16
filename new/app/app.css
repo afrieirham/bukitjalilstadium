@@ -6,8 +6,7 @@
 @theme {
   --font-sans:
     "Inter Variable", "Inter", ui-sans-serif, system-ui, sans-serif,
-    "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol",
-    "Noto Color Emoji";
+    "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
 }
 
 @theme inline {
@@ -220,7 +219,9 @@
   }
   body {
     @apply bg-background text-foreground;
-    font-feature-settings: "cv05" 1, "ss03" 1;
+    font-feature-settings:
+      "cv05" 1,
+      "ss03" 1;
     font-variant-numeric: tabular-nums;
     -webkit-font-smoothing: antialiased;
   }
@@ -341,7 +342,9 @@
   font-weight: 550;
   text-decoration: none;
   white-space: nowrap;
-  transition: color 150ms ease, background 150ms ease;
+  transition:
+    color 150ms ease,
+    background 150ms ease;
 }
 .topnav-link:hover {
   color: var(--ink);
@@ -365,7 +368,9 @@
   background: var(--surface);
   color: var(--ink);
   line-height: 1;
-  transition: background 150ms ease, border-color 150ms ease,
+  transition:
+    background 150ms ease,
+    border-color 150ms ease,
     color 150ms ease;
 }
 .icon-btn:hover {
@@ -421,7 +426,9 @@
   border: 1px solid var(--border-strong);
   border-radius: 11px;
   background: var(--surface-2);
-  transition: border-color 150ms ease, background 150ms ease;
+  transition:
+    border-color 150ms ease,
+    background 150ms ease;
 }
 .search-form:focus-within {
   border-color: var(--focus);
@@ -511,7 +518,9 @@
   font-weight: 600;
   line-height: 1;
   white-space: nowrap;
-  transition: color 150ms ease, background 150ms ease;
+  transition:
+    color 150ms ease,
+    background 150ms ease;
 }
 .level-btn:hover {
   color: var(--ink);
@@ -653,7 +662,9 @@
   color: var(--ink);
   box-shadow: var(--shadow-sm);
   -webkit-tap-highlight-color: transparent;
-  transition: background 150ms ease, border-color 150ms ease;
+  transition:
+    background 150ms ease,
+    border-color 150ms ease;
 }
 .map-control-btn:hover:not(:disabled) {
   background: var(--surface-2);
@@ -715,7 +726,9 @@
   vector-effect: non-scaling-stroke;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
-  transition: fill 160ms ease, stroke 160ms ease;
+  transition:
+    fill 160ms ease,
+    stroke 160ms ease;
 }
 .seat-plan .seat-shape:focus {
   outline: none;
@@ -934,7 +947,9 @@
   color: var(--ink);
   font: inherit;
   text-align: left;
-  transition: background 140ms ease, box-shadow 140ms ease;
+  transition:
+    background 140ms ease,
+    box-shadow 140ms ease;
 }
 .row:hover {
   background: var(--surface-2);
@@ -1117,7 +1132,9 @@
   line-height: 1.2;
   text-decoration: none;
   cursor: pointer;
-  transition: background 150ms ease, color 150ms ease,
+  transition:
+    background 150ms ease,
+    color 150ms ease,
     border-color 150ms ease;
 }
 .btn-primary {
@@ -1315,7 +1332,9 @@
   background: var(--surface-2);
   line-height: 0;
   opacity: 0.82;
-  transition: border-color 150ms ease, opacity 150ms ease;
+  transition:
+    border-color 150ms ease,
+    opacity 150ms ease;
 }
 .thumb img {
   display: block;
@@ -1362,7 +1381,9 @@
   color: var(--ink);
   text-decoration: none;
   box-shadow: var(--shadow-sm);
-  transition: border-color 150ms ease, background 150ms ease;
+  transition:
+    border-color 150ms ease,
+    background 150ms ease;
 }
 .neighbour:hover {
   border-color: var(--border-strong);
@@ -1514,14 +1535,16 @@
     overflow: hidden;
     visibility: hidden;
     transform: translateY(112%);
-    transition: transform 280ms cubic-bezier(0.16, 1, 0.3, 1),
+    transition:
+      transform 280ms cubic-bezier(0.16, 1, 0.3, 1),
       visibility 0s linear 280ms;
     will-change: transform;
   }
   .side-panel.is-open {
     visibility: visible;
     transform: translateY(0);
-    transition: transform 280ms cubic-bezier(0.16, 1, 0.3, 1),
+    transition:
+      transform 280ms cubic-bezier(0.16, 1, 0.3, 1),
       visibility 0s linear 0s;
   }
   .sheet-handle {
@@ -1700,5 +1723,314 @@
   .tab-icon {
     transition: none !important;
     scroll-behavior: auto !important;
+  }
+}
+
+/* ------------------------------------------------------------ Photo viewer */
+
+.gallery-open,
+.photo-open {
+  position: relative;
+  display: block;
+  width: 100%;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 11px;
+  background: var(--surface-2);
+  cursor: zoom-in;
+  line-height: 0;
+  -webkit-tap-highlight-color: transparent;
+}
+.photo-open {
+  border-radius: 12px;
+  background: transparent;
+}
+.gallery-open:focus-visible,
+.photo-open:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.gallery-zoom-hint {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  background: rgba(17, 17, 20, 0.62);
+  color: #fff;
+  backdrop-filter: blur(8px);
+  opacity: 0.88;
+  pointer-events: none;
+  transition:
+    opacity 150ms ease,
+    transform 150ms ease;
+}
+.gallery-open:hover .gallery-zoom-hint,
+.photo-open:hover .gallery-zoom-hint {
+  opacity: 1;
+  transform: scale(1.05);
+}
+
+.lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  background: rgba(8, 8, 11, 0.97);
+  color: #fff;
+  animation: lightbox-in 160ms ease;
+}
+@keyframes lightbox-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.lightbox-stage {
+  position: relative;
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  padding: 58px 64px 68px;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+}
+.lightbox-img {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: 6px;
+  box-shadow: 0 18px 60px rgba(0, 0, 0, 0.5);
+  transform-origin: center center;
+  transition: transform 140ms ease;
+  will-change: transform;
+  cursor: zoom-in;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+.lightbox-img[data-zoomed="true"] {
+  cursor: grab;
+}
+.lightbox-stage[data-dragging="true"] .lightbox-img {
+  cursor: grabbing;
+}
+.lightbox-top {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: calc(12px + env(safe-area-inset-top, 0px)) 14px 12px 18px;
+  pointer-events: none;
+}
+.lightbox-top > * {
+  pointer-events: auto;
+}
+.lightbox-count {
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.78);
+  font-size: 12px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+.lightbox-btn,
+.lightbox-nav {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.09);
+  color: #fff;
+  cursor: pointer;
+  transition:
+    background 140ms ease,
+    transform 140ms ease;
+  -webkit-tap-highlight-color: transparent;
+}
+.lightbox-btn {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+}
+.lightbox-btn:hover,
+.lightbox-nav:hover {
+  background: rgba(255, 255, 255, 0.18);
+}
+.lightbox-btn:focus-visible,
+.lightbox-nav:focus-visible,
+.lightbox-zoom-btn:focus-visible,
+.lightbox-reset:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.lightbox-nav {
+  position: absolute;
+  top: 50%;
+  z-index: 2;
+  width: 44px;
+  height: 44px;
+  margin-top: -22px;
+  border-radius: 50%;
+}
+.lightbox-prev {
+  left: 12px;
+}
+.lightbox-next {
+  right: 12px;
+}
+.lightbox-spinner {
+  position: absolute;
+  width: 28px;
+  height: 28px;
+  border: 2.5px solid rgba(255, 255, 255, 0.25);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: lightbox-spin 0.8s linear infinite;
+}
+@keyframes lightbox-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.lightbox-bottom {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 2;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 24px 16px calc(14px + env(safe-area-inset-bottom, 0px));
+  background: linear-gradient(to top, rgba(8, 8, 11, 0.9), rgba(8, 8, 11, 0));
+  pointer-events: none;
+}
+.lightbox-bottom > * {
+  pointer-events: auto;
+}
+.lightbox-cap {
+  max-width: 70ch;
+  margin: 0;
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.lightbox-cap .credit-cap,
+.lightbox-cap .credit-by {
+  color: rgba(255, 255, 255, 0.92);
+}
+.lightbox-cap .credit-link {
+  color: #fff;
+}
+.lightbox-cap .credit-meta {
+  color: rgba(255, 255, 255, 0.62);
+}
+.lightbox-tools {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  background: rgba(18, 18, 22, 0.72);
+  backdrop-filter: blur(10px);
+}
+.lightbox-zoom-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #fff;
+  cursor: pointer;
+}
+.lightbox-zoom-btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+.lightbox-zoom-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.lightbox-zoom-level {
+  min-width: 44px;
+  text-align: center;
+  color: rgba(255, 255, 255, 0.8);
+  font-size: 11.5px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.lightbox-reset {
+  height: 30px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.8);
+  font-size: 11.5px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.lightbox-reset:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+}
+.lightbox-reset.is-hidden {
+  display: none;
+}
+
+@media (max-width: 720px) {
+  .lightbox-stage {
+    padding: 54px 10px 96px;
+  }
+  .lightbox-bottom {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding-top: 20px;
+  }
+  .lightbox-tools {
+    align-self: center;
+    order: -1;
+  }
+  .lightbox-cap {
+    max-width: none;
+    max-height: 3.8em;
+    overflow: auto;
+    text-align: center;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lightbox,
+  .lightbox-spinner,
+  .lightbox-img,
+  .gallery-zoom-hint {
+    animation: none;
+    transition: none;
   }
 }

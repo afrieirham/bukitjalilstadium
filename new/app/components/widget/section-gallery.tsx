@@ -2,10 +2,11 @@ import { useState } from "react";
 
 import { Link } from "react-router";
 
-import { photoUrl } from "~/lib/site";
 import { sectionSlug, type Contribution } from "~/lib/contributions";
+import { photoUrl } from "~/lib/site";
 
-import { PhotoCredit, photoAlt } from "./photo-credit";
+import { photoAlt, PhotoCredit } from "./photo-credit";
+import { PhotoLightbox } from "./photo-lightbox";
 
 /**
  * A Section's photos at the size they deserve: one main frame and a thumbnail
@@ -20,6 +21,7 @@ export function SectionGallery({
   photos: Contribution[];
 }) {
   const [chosen, setChosen] = useState(0);
+  const [viewing, setViewing] = useState<number | null>(null);
 
   if (photos.length === 0) {
     return <SectionGalleryEmpty section={section} />;
@@ -31,12 +33,22 @@ export function SectionGallery({
   return (
     <div className="detail-card gallery-card">
       <figure className="gallery">
-        <img
-          className="gallery-main"
-          src={photoUrl(photo.photo)}
-          alt={photoAlt(photo, section)}
-          decoding="async"
-        />
+        <button
+          type="button"
+          className="gallery-open"
+          onClick={() => setViewing(activeIndex)}
+          aria-label={`View photo ${activeIndex + 1} of ${photos.length} full size`}
+        >
+          <img
+            className="gallery-main"
+            src={photoUrl(photo.photo)}
+            alt={photoAlt(photo, section)}
+            decoding="async"
+          />
+          <span className="gallery-zoom-hint" aria-hidden="true">
+            <ExpandIcon />
+          </span>
+        </button>
         <figcaption className="gallery-cap">
           <PhotoCredit photo={photo} />
         </figcaption>
@@ -72,7 +84,38 @@ export function SectionGallery({
           </div>
         )}
       </figure>
+
+      {viewing !== null && (
+        <PhotoLightbox
+          photos={photos}
+          index={Math.min(viewing, photos.length - 1)}
+          section={section}
+          onIndexChange={(next) => {
+            setChosen(next);
+            setViewing(next);
+          }}
+          onClose={() => setViewing(null)}
+        />
+      )}
     </div>
+  );
+}
+
+function ExpandIcon() {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      width="15"
+      height="15"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M9.5 2.5h4v4M13.5 2.5 9 7M6.5 13.5h-4v-4M2.5 13.5 7 9" />
+    </svg>
   );
 }
 
