@@ -266,6 +266,8 @@ export function PhotoLightbox({
 
   if (!photo || typeof document === "undefined") return null;
 
+  const photoKey = `${photo.submissionId}:${photo.photo}`;
+
   function handlePointerDown(event: PointerEvent<HTMLDivElement>) {
     if (event.pointerType === "mouse" && event.button !== 0) return;
     const target = event.target as Element | null;
@@ -470,11 +472,11 @@ export function PhotoLightbox({
         onDoubleClick={handleDoubleClick}
         onClick={handleStageClick}
       >
-        {loadedId !== photo.submissionId && (
+        {loadedId !== photoKey && (
           <span className="lightbox-spinner" aria-hidden="true" />
         )}
         <img
-          key={photo.submissionId}
+          key={photoKey}
           ref={imageRef}
           className="lightbox-img"
           data-zoomed={zoomed ? "true" : "false"}
@@ -482,7 +484,7 @@ export function PhotoLightbox({
           alt={photoAlt(photo, section)}
           draggable={false}
           decoding="async"
-          onLoad={() => setLoadedId(photo.submissionId)}
+          onLoad={() => setLoadedId(photoKey)}
           style={{
             transform: `translate3d(${view.x}px, ${view.y}px, 0) scale(${view.scale})`,
             transition: dragging ? "none" : undefined,
