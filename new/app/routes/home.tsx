@@ -14,8 +14,9 @@ import {
   type ShouldRevalidateFunctionArgs,
 } from "react-router";
 
+import { photoAlt, PhotoCredit } from "~/components/widget/photo-credit";
+import { PhotoLightbox } from "~/components/widget/photo-lightbox";
 import { SeatPlan } from "~/components/widget/seat-plan";
-import { PhotoCredit, photoAlt } from "~/components/widget/photo-credit";
 import { sections } from "~/components/widget/seat-plan-data";
 import { contributions } from "~/data/contributions";
 import { useHydrated } from "~/hooks/use-hydrated";
@@ -33,7 +34,7 @@ import {
   sectionNeighbours,
   sectionOrder,
 } from "~/lib/sections";
-import { SITE_NAME, SITE_URL, photoUrl } from "~/lib/site";
+import { photoUrl, SITE_NAME, SITE_URL } from "~/lib/site";
 import { cn } from "~/lib/utils";
 
 import type { Route } from "./+types/home";
@@ -158,7 +159,9 @@ export default function Home({ loaderData }: Route.ComponentProps) {
   const [query, setQuery] = useState("");
   const [searchError, setSearchError] = useState<SearchError | null>(null);
   const [sheet, setSheet] = useState<SheetView>(null);
-  const [centerRequest, setCenterRequest] = useState<CenterRequest | null>(null);
+  const [centerRequest, setCenterRequest] = useState<CenterRequest | null>(
+    null,
+  );
 
   const panelView: "selected" | "list" = compact
     ? sheet === "sections"
@@ -286,7 +289,6 @@ export default function Home({ loaderData }: Route.ComponentProps) {
     onSelect: (section) => selectSection(section, "map"),
   });
 
-
   return (
     <>
       <h1 className="sr-only">
@@ -317,11 +319,7 @@ export default function Home({ loaderData }: Route.ComponentProps) {
               />
             )}
 
-            <div
-              className="segment"
-              role="group"
-              aria-label="Filter by Level"
-            >
+            <div className="segment" role="group" aria-label="Filter by Level">
               {LEVELS.map((item) => (
                 <button
                   key={item.value}
@@ -335,10 +333,7 @@ export default function Home({ loaderData }: Route.ComponentProps) {
               ))}
             </div>
 
-            <span
-              className="coverage-badge"
-              title="Sections with fan photos"
-            >
+            <span className="coverage-badge" title="Sections with fan photos">
               <strong>{covered}</strong> / <span>{total}</span>{" "}
               <span className="coverage-label">covered</span>
             </span>
@@ -696,9 +691,7 @@ function ListPanel({
                           className="row"
                           aria-pressed={isSelected}
                           aria-label={`Section ${id}, Level ${sectionLevel(id)}, ${
-                            count > 0
-                              ? photoCountText(count)
-                              : "no photos yet"
+                            count > 0 ? photoCountText(count) : "no photos yet"
                           }`}
                           onClick={() => onSelect(id)}
                         >
@@ -745,6 +738,7 @@ function SelectedPanel({
   onClose: () => void;
 }) {
   const count = photos.length;
+  const [viewing, setViewing] = useState<number | null>(null);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -804,12 +798,34 @@ function SelectedPanel({
           <div className="photo-strip">
             {photos.map((photo, index) => (
               <figure key={photo.submissionId} className="photo-card">
-                <img
-                  src={photoUrl(photo.photo)}
-                  alt={photoAlt(photo, section)}
-                  loading={index === 0 ? "eager" : "lazy"}
-                  decoding="async"
-                />
+                <button
+                  type="button"
+                  className="photo-open"
+                  onClick={() => setViewing(index)}
+                  aria-label={`View photo ${index + 1} of ${count} full size`}
+                >
+                  <img
+                    src={photoUrl(photo.photo)}
+                    alt={photoAlt(photo, section)}
+                    loading={index === 0 ? "eager" : "lazy"}
+                    decoding="async"
+                  />
+                  <span className="gallery-zoom-hint" aria-hidden="true">
+                    <svg
+                      viewBox="0 0 16 16"
+                      width="15"
+                      height="15"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.7"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M9.5 2.5h4v4M13.5 2.5 9 7M6.5 13.5h-4v-4M2.5 13.5 7 9" />
+                    </svg>
+                  </span>
+                </button>
                 <figcaption>
                   <PhotoCredit photo={photo} />
                 </figcaption>
@@ -854,6 +870,16 @@ function SelectedPanel({
           Open section <span aria-hidden="true">→</span>
         </Link>
       </footer>
+
+      {viewing !== null && (
+        <PhotoLightbox
+          photos={photos}
+          index={Math.min(viewing, photos.length - 1)}
+          section={section}
+          onIndexChange={setViewing}
+          onClose={() => setViewing(null)}
+        />
+      )}
     </div>
   );
 }
