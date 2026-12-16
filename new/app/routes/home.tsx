@@ -370,6 +370,7 @@ export default function Home({ loaderData }: Route.ComponentProps) {
           <div className="panel-content">
             {panelView === "selected" && selected ? (
               <SelectedPanel
+                key={selected}
                 section={selected}
                 level={sectionLevel(selected)}
                 photos={selectedPhotos}
@@ -798,7 +799,10 @@ function SelectedPanel({
         {count > 0 ? (
           <div className="photo-strip">
             {photos.map((photo, index) => (
-              <figure key={photo.submissionId} className="photo-card">
+              <figure
+                key={`${photo.submissionId}:${photo.photo}`}
+                className="photo-card"
+              >
                 <button
                   type="button"
                   className="photo-open"

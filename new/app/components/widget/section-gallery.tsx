@@ -62,7 +62,7 @@ export function SectionGallery({
             >
               {photos.map((item, index) => (
                 <button
-                  key={item.submissionId}
+                  key={`${item.submissionId}:${item.photo}`}
                   type="button"
                   className="thumb"
                   aria-label={`Photo ${index + 1} of ${photos.length}`}
