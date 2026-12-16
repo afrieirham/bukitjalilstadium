@@ -161,5 +161,6 @@ function readCommittedContributions() {
 
   return files
     .map((file) => JSON.parse(readFileSync(file, "utf8")))
+    .filter((item) => item.photo.startsWith("seats/"))
     .sort((a, b) => a.submissionId.localeCompare(b.submissionId));
 }
