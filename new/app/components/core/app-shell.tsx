@@ -1,34 +1,53 @@
-import { Moon02Icon, Sun03Icon } from "@hugeicons/core-free-icons";
+import {
+  ComputerIcon,
+  Moon02Icon,
+  Sun03Icon,
+} from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Link, NavLink, useLocation } from "react-router";
 
-import { useTheme } from "~/hooks/use-theme";
-import { toggleTheme } from "~/lib/theme";
+import { useTheme, useThemePreference } from "~/hooks/use-theme";
+import {
+  cycleThemePreference,
+  nextThemePreference,
+  type ThemePreference,
+} from "~/lib/theme";
 import { cn } from "~/lib/utils";
 
 const NAV = [
   { to: "/", label: "Seat map", end: true },
   { to: "/contribute", label: "Contribute", end: false },
-  { to: "/contributors", label: "Contributors", end: false },
 ];
 
+const THEME_LABELS: Record<ThemePreference, string> = {
+  system: "System",
+  light: "Light",
+  dark: "Dark",
+};
+
 function ThemeToggle() {
+  const preference = useThemePreference();
   const theme = useTheme();
-  const next = theme === "dark" ? "light" : "dark";
+  const next = nextThemePreference(preference);
+  const currentLabel =
+    preference === "system" ? `System (${theme})` : THEME_LABELS[preference];
+  const icon =
+    preference === "system"
+      ? ComputerIcon
+      : theme === "dark"
+        ? Moon02Icon
+        : Sun03Icon;
+  const description = `Theme: ${currentLabel}. Switch to ${THEME_LABELS[next]} mode`;
 
   return (
     <button
       type="button"
       className="icon-btn theme-toggle"
-      onClick={toggleTheme}
-      aria-label={`Theme: ${theme}. Switch to ${next} mode`}
-      title={`Switch to ${next} mode`}
+      onClick={cycleThemePreference}
+      aria-label={description}
+      title={description}
     >
-      <HugeiconsIcon
-        icon={theme === "dark" ? Moon02Icon : Sun03Icon}
-        size={18}
-        aria-hidden
-      />
+      <HugeiconsIcon icon={icon} size={18} aria-hidden />
     </button>
   );
 }
@@ -74,9 +93,8 @@ function SiteHeader() {
 
 /**
  * The chrome every page shares: a compact Concourse app bar with the brand,
- * the three top-level destinations and the light/dark toggle. The home fills
- * the viewport between the bar and its own mobile tab bar; other pages scroll
- * normally.
+ * the top-level destinations and the theme toggle. The home fills the viewport
+ * between the bar and its own mobile tab bar; other pages scroll normally.
  */
 export function AppShell({ children }: { children: React.ReactNode }) {
   const { pathname } = useLocation();
@@ -108,7 +126,10 @@ export function PageContainer({
   return (
     <main
       id="main"
-      className={cn("mx-auto w-full max-w-[1400px] px-4 py-6 md:py-8", className)}
+      className={cn(
+        "mx-auto w-full max-w-[1400px] px-4 py-6 md:py-8",
+        className,
+      )}
     >
       {children}
     </main>

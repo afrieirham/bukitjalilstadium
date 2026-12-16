@@ -218,10 +218,14 @@ export default function Home({ loaderData }: Route.ComponentProps) {
     }
   }
 
-  function openSectionsSheet() {
+  function toggleSectionsSheet() {
     if (!compact) return;
+    if (sheet === "sections") {
+      closeSheet();
+      return;
+    }
     setSearchError(null);
-    setSheet((current) => (current === "sections" ? current : "sections"));
+    setSheet("sections");
   }
 
   function closeSheet() {
@@ -353,6 +357,7 @@ export default function Home({ loaderData }: Route.ComponentProps) {
 
         <aside
           ref={panelRef}
+          id="sections-panel"
           className={cn("side-panel", compact && sheet && "is-open")}
           tabIndex={-1}
           aria-label="Sections and photos"
@@ -431,7 +436,9 @@ export default function Home({ loaderData }: Route.ComponentProps) {
           type="button"
           className={cn("tab", activeTab === "sections" && "is-active")}
           aria-pressed={activeTab === "sections"}
-          onClick={openSectionsSheet}
+          aria-expanded={compact ? sheet === "sections" : undefined}
+          aria-controls="sections-panel"
+          onClick={toggleSectionsSheet}
         >
           <span className="tab-icon" aria-hidden="true">
             <TabIcon name="sections" />
@@ -714,12 +721,6 @@ function ListPanel({
           })
         )}
       </div>
-
-      <footer className="list-foot">
-        <Link to="/contributors" className="text-btn">
-          Contributors
-        </Link>
-      </footer>
     </div>
   );
 }

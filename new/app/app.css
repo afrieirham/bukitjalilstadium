@@ -27,6 +27,7 @@
   --color-chart-1: var(--chart-1);
   --color-ring: var(--ring);
   --color-input: var(--input);
+  --color-input-bg: var(--input-bg);
   --color-border: var(--border);
   --color-destructive: var(--destructive);
   --color-accent-foreground: var(--accent-foreground);
@@ -77,6 +78,7 @@
   --destructive: #c23333;
   --border: #e7e7ec;
   --input: #d4d4dc;
+  --input-bg: #ffffff;
   --ring: #a16207;
   --radius: 0.75rem;
 
@@ -157,6 +159,7 @@
   --destructive: #ff8a8a;
   --border: #2d2d35;
   --input: #3f3f48;
+  --input-bg: transparent;
   --ring: #ffd400;
 
   --surface: #18181b;
@@ -303,6 +306,7 @@
   align-items: center;
   gap: 8px;
   flex: none;
+  margin-right: auto;
   color: var(--ink);
   text-decoration: none;
   border-radius: 8px;
@@ -332,7 +336,6 @@
   display: flex;
   align-items: center;
   gap: 2px;
-  margin-left: 12px;
 }
 .topnav-link {
   padding: 7px 10px;
@@ -381,7 +384,6 @@
   cursor: not-allowed;
 }
 .theme-toggle {
-  margin-left: auto;
   border-radius: 999px;
 }
 
@@ -880,13 +882,6 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 4px 8px 12px;
-}
-.list-foot {
-  flex: none;
-  padding: 8px 14px calc(10px + env(safe-area-inset-bottom, 0px));
-  border-top: 1px solid var(--border);
-  background: var(--surface);
-  text-align: center;
 }
 .text-btn {
   padding: 4px 6px;
@@ -1480,9 +1475,7 @@
     gap: 7px;
   }
   .map-toolbar .search-form {
-    max-width: none;
-    height: 36px;
-    flex-basis: 100%;
+    display: none;
   }
   .level-btn {
     height: 28px;
@@ -1602,9 +1595,6 @@
     margin-bottom: 8px;
   }
   .sheet-levels {
-    display: block;
-  }
-  .sheet-levels .segment {
     display: flex;
     width: 100%;
   }
@@ -1614,11 +1604,6 @@
   }
   .list-scroll {
     padding: 4px 6px 10px;
-  }
-  .list-foot {
-    display: flex;
-    justify-content: center;
-    padding: 6px 12px 8px;
   }
   .detail-head {
     padding: 6px 12px 10px;

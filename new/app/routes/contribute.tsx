@@ -11,8 +11,8 @@ import { useTurnstile } from "~/hooks/use-turnstile";
 import { sectionSlug } from "~/lib/contributions";
 import { SITE_NAME, SITE_URL } from "~/lib/site";
 import {
-  MAX_PHOTOS,
   MAX_PHOTO_BYTES,
+  MAX_PHOTOS,
   validateFields,
   type SubmissionDraft,
 } from "~/lib/submission";
@@ -80,7 +80,11 @@ export default function Contribute() {
     const accepted = [...fileList].slice(0, MAX_PHOTOS - photos.length);
     setPhotos((current) => [
       ...current,
-      ...accepted.map((file) => ({ file, status: "queued" as const, percent: 0 })),
+      ...accepted.map((file) => ({
+        file,
+        status: "queued" as const,
+        percent: 0,
+      })),
     ]);
   }
 
@@ -149,7 +153,8 @@ export default function Contribute() {
     // typed fields and the photo count, and the endpoint checks the keys.
     const local = validateFields(draft, sectionIds);
     if (photos.length === 0) local.photos = "Add at least one photo.";
-    else if (photos.length > MAX_PHOTOS) local.photos = `Add at most ${MAX_PHOTOS} photos.`;
+    else if (photos.length > MAX_PHOTOS)
+      local.photos = `Add at most ${MAX_PHOTOS} photos.`;
 
     if (Object.keys(local).length > 0) {
       setErrors(local);
@@ -197,7 +202,9 @@ export default function Contribute() {
       };
 
       if (!response.ok) {
-        setErrors(result.errors ?? { form: result.error ?? "Something went wrong." });
+        setErrors(
+          result.errors ?? { form: result.error ?? "Something went wrong." },
+        );
         return;
       }
 
@@ -220,9 +227,12 @@ export default function Contribute() {
         <h1 className="text-2xl font-semibold">Thank you</h1>
         <p className="text-muted-foreground max-w-prose">
           Your contribution is pending review. Once it is approved it appears on
-          the Section page and in the contributors list.
+          the Section page.
         </p>
-        <Link to={section ? `/${sectionSlug(section)}` : "/"} className={cn(buttonVariants())}>
+        <Link
+          to={section ? `/${sectionSlug(section)}` : "/"}
+          className={cn(buttonVariants())}
+        >
           Back to {section ? `Section ${section}` : "the seat map"}
         </Link>
       </PageContainer>
@@ -246,7 +256,7 @@ export default function Contribute() {
             name="section"
             value={section}
             onChange={(event) => setChosenSection(event.target.value)}
-            className="border-input focus-visible:border-ring focus-visible:ring-ring/50 h-9 w-full rounded-md border bg-transparent px-2.5 text-sm shadow-xs outline-none focus-visible:ring-3"
+            className="border-input focus-visible:border-ring focus-visible:ring-ring/50 bg-input-bg h-9 w-full rounded-md border px-2.5 text-sm shadow-xs outline-none focus-visible:ring-3"
           >
             <option value="">Choose a Section</option>
             {sectionIds.map((id) => (
@@ -289,7 +299,8 @@ export default function Contribute() {
                       {photo.status === "failed" && "Failed"}
                     </span>
                   </span>
-                  {(photo.status === "uploading" || photo.status === "uploaded") && (
+                  {(photo.status === "uploading" ||
+                    photo.status === "uploaded") && (
                     <span className="bg-muted h-1 w-full overflow-hidden rounded-full">
                       <span
                         className="bg-primary block h-full transition-[width]"
@@ -312,24 +323,38 @@ export default function Contribute() {
               id="date"
               type="date"
               value={fields.date}
-              onChange={(event) => setFields({ ...fields, date: event.target.value })}
+              onChange={(event) =>
+                setFields({ ...fields, date: event.target.value })
+              }
             />
           </Field>
           <Field label="Row (optional)" error={undefined} htmlFor="row">
             <Input
               id="row"
               value={fields.row}
-              onChange={(event) => setFields({ ...fields, row: event.target.value })}
+              onChange={(event) =>
+                setFields({ ...fields, row: event.target.value })
+              }
             />
           </Field>
-          <Field label="Seat number (optional)" error={undefined} htmlFor="seat">
+          <Field
+            label="Seat number (optional)"
+            error={undefined}
+            htmlFor="seat"
+          >
             <Input
               id="seat"
               value={fields.seat}
-              onChange={(event) => setFields({ ...fields, seat: event.target.value })}
+              onChange={(event) =>
+                setFields({ ...fields, seat: event.target.value })
+              }
             />
           </Field>
-          <Field label="Your name (optional)" error={errors.contributorName} htmlFor="name">
+          <Field
+            label="Your name (optional)"
+            error={errors.contributorName}
+            htmlFor="name"
+          >
             <Input
               id="name"
               value={fields.contributorName}
@@ -341,7 +366,11 @@ export default function Contribute() {
           </Field>
         </div>
 
-        <Field label="Your link (optional)" error={errors.contributorHref} htmlFor="href">
+        <Field
+          label="Your link (optional)"
+          error={errors.contributorHref}
+          htmlFor="href"
+        >
           <Input
             id="href"
             type="url"
@@ -353,13 +382,19 @@ export default function Contribute() {
           />
         </Field>
 
-        <Field label="A note about the view (optional)" error={errors.caption} htmlFor="caption">
+        <Field
+          label="A note about the view (optional)"
+          error={errors.caption}
+          htmlFor="caption"
+        >
           <textarea
             id="caption"
             rows={3}
             value={fields.caption}
-            onChange={(event) => setFields({ ...fields, caption: event.target.value })}
-            className="border-input focus-visible:border-ring focus-visible:ring-ring/50 w-full rounded-md border bg-transparent px-2.5 py-2 text-sm shadow-xs outline-none focus-visible:ring-3"
+            onChange={(event) =>
+              setFields({ ...fields, caption: event.target.value })
+            }
+            className="border-input focus-visible:border-ring focus-visible:ring-ring/50 bg-input-bg w-full rounded-md border px-2.5 py-2 text-sm shadow-xs outline-none focus-visible:ring-3"
           />
         </Field>
 
@@ -371,11 +406,11 @@ export default function Contribute() {
           </p>
         )}
 
-        <div className="flex items-center gap-3">
-          <Button type="submit" disabled={sending}>
+        <div className="flex flex-col items-start gap-3">
+          <Button type="submit" disabled={sending} className="w-full sm:w-auto">
             {sending ? "Sending…" : "Submit for review"}
           </Button>
-          <span className="text-muted-foreground text-sm">
+          <span className="text-muted-foreground max-w-prose text-sm">
             Photos are checked, stripped of location data, and reviewed by hand.
           </span>
         </div>
