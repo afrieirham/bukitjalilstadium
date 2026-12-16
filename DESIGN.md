@@ -80,7 +80,11 @@ tracking (`-0.02em` to `-0.03em`) on headings, plain sentence-case UI labels,
 and tabular numerals everywhere a number can change (coverage, counts, Section
 numbers, dates, photo indices) so nothing reflows as data updates. Functional
 micro-labels sit at a `10.5px`–`11.5px` floor; body copy is held to
-`max-w-prose` on prose pages. No gradient text; emphasis is weight and size.
+`max-w-prose` on prose pages. Seat-plan Section numbers are deliberately quiet
+inside their polygons: smaller sizes for three-, four- and six-character ids,
+weight `580` desktop and `550` on compact screens, and a `0.9` size scale below
+`1024px`, while staying legible at fit and while zoomed. No gradient text;
+emphasis is weight and size.
 
 ## Chrome and composition
 

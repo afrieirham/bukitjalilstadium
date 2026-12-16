@@ -98,9 +98,9 @@ const idleGesture = (): GestureState => ({
 });
 
 function seatLabelSize(id: string): number {
-  if (id.length <= 3) return 30;
-  if (id.length === 4) return 22;
-  return 17.5;
+  if (id.length <= 3) return 24;
+  if (id.length === 4) return 18;
+  return 15.5;
 }
 
 function photoCountText(count: number): string {
@@ -636,6 +636,9 @@ export function SeatPlan({
                   x={section.labelX}
                   y={section.labelY}
                   fontSize={seatLabelSize(section.id)}
+                  style={{
+                    fontSize: `calc(${seatLabelSize(section.id)}px * var(--seat-label-scale, 1))`,
+                  }}
                   textAnchor="middle"
                   dominantBaseline="central"
                   aria-hidden="true"
