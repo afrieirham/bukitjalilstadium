@@ -256,7 +256,7 @@ export default function Contribute() {
             name="section"
             value={section}
             onChange={(event) => setChosenSection(event.target.value)}
-            className="border-input focus-visible:border-ring focus-visible:ring-ring/50 h-9 w-full rounded-md border bg-transparent px-2.5 text-sm shadow-xs outline-none focus-visible:ring-3"
+            className="border-input focus-visible:border-ring focus-visible:ring-ring/50 bg-input-bg h-9 w-full rounded-md border px-2.5 text-sm shadow-xs outline-none focus-visible:ring-3"
           >
             <option value="">Choose a Section</option>
             {sectionIds.map((id) => (
@@ -394,7 +394,7 @@ export default function Contribute() {
             onChange={(event) =>
               setFields({ ...fields, caption: event.target.value })
             }
-            className="border-input focus-visible:border-ring focus-visible:ring-ring/50 w-full rounded-md border bg-transparent px-2.5 py-2 text-sm shadow-xs outline-none focus-visible:ring-3"
+            className="border-input focus-visible:border-ring focus-visible:ring-ring/50 bg-input-bg w-full rounded-md border px-2.5 py-2 text-sm shadow-xs outline-none focus-visible:ring-3"
           />
         </Field>
 
@@ -407,7 +407,7 @@ export default function Contribute() {
         )}
 
         <div className="flex flex-col items-start gap-3">
-          <Button type="submit" disabled={sending}>
+          <Button type="submit" disabled={sending} className="w-full sm:w-auto">
             {sending ? "Sending…" : "Submit for review"}
           </Button>
           <span className="text-muted-foreground max-w-prose text-sm">
