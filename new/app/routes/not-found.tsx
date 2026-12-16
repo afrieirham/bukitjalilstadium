@@ -14,7 +14,7 @@ export function meta() {
 export default function NotFound() {
   return (
     <PageContainer className="flex max-w-2xl flex-col items-start gap-4">
-      <h1 className="text-3xl font-semibold tracking-tight text-balance">
+      <h1 className="text-3xl font-bold tracking-tight text-balance">
         Page not found
       </h1>
       <div className="bg-primary h-[3px] w-16" aria-hidden />

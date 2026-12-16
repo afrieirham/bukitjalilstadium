@@ -1,6 +1,12 @@
-import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type FormEvent,
+} from "react";
 
-import { ArrowLeft01Icon, ArrowRight01Icon } from "@hugeicons/core-free-icons";
+import { Search01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
   Link,
@@ -8,10 +14,12 @@ import {
   type ShouldRevalidateFunctionArgs,
 } from "react-router";
 
-import { SectionLocator } from "~/components/widget/section-locator";
+import { SeatPlan } from "~/components/widget/seat-plan";
+import { PhotoCredit, photoAlt } from "~/components/widget/photo-credit";
 import { sections } from "~/components/widget/seat-plan-data";
 import { contributions } from "~/data/contributions";
 import { useHydrated } from "~/hooks/use-hydrated";
+import { useMediaQuery } from "~/hooks/use-media-query";
 import {
   photosBySection,
   populatedSections,
@@ -31,6 +39,7 @@ import { cn } from "~/lib/utils";
 import type { Route } from "./+types/home";
 
 const sectionIds = sections.map((section) => section.id);
+const orderedSectionIds = sectionOrder(sectionIds);
 
 const TITLE = `Stadium Bukit Jalil (TM Stadium Nasional) Seating View | ${SITE_NAME}`;
 const DESCRIPTION =
@@ -101,23 +110,85 @@ export function meta() {
   ];
 }
 
+type SheetView = "sections" | "selected" | null;
+type SelectionSource = "map" | "list" | "search" | "close" | "back";
+
+interface CenterRequest {
+  id: string;
+  zoom: boolean;
+  nonce: number;
+}
+
+interface SearchError {
+  source: string;
+  message: string;
+}
+
+const LEVELS = [
+  { value: 0, label: "All" },
+  { value: 1, label: "Level 1" },
+  { value: 2, label: "Level 2" },
+  { value: 3, label: "Level 3" },
+] as const;
+
+function normaliseQuery(value: string): string {
+  return value.toUpperCase().replace(/[^0-9A-Z]/g, "");
+}
+
+function photoCountText(count: number): string {
+  return `${count} photo${count === 1 ? "" : "s"}`;
+}
+
 export default function Home({ loaderData }: Route.ComponentProps) {
   const [searchParams, setSearchParams] = useSearchParams();
   const hydrated = useHydrated();
+  const compact = useMediaQuery("(max-width: 1023px)");
 
   const slug = searchParams.get("section");
   const matched = sectionIds.find((id) => sectionSlug(id) === slug) ?? null;
 
   // The prerendered HTML never has a Section selected, because a static host
   // cannot build every ?section= variant. Selection is applied after hydration.
-  // A visit with no Section keeps the hero rather than guessing one, so the fan
-  // starts from their own ticket number.
-  const photographed = new Set(loaderData.populatedSections);
   const selected = hydrated ? matched : null;
-
   const photos = selected ? (loaderData.photosBySection[selected] ?? []) : [];
+  const populated = loaderData.populatedSections;
+  const counts = loaderData.counts as Record<string, number>;
 
-  function selectSection(section: string | null) {
+  const [activeLevel, setActiveLevel] = useState(0);
+  const [query, setQuery] = useState("");
+  const [searchError, setSearchError] = useState<SearchError | null>(null);
+  const [sheet, setSheet] = useState<SheetView>(null);
+  const [centerRequest, setCenterRequest] = useState<CenterRequest | null>(null);
+
+  const panelView: "selected" | "list" = compact
+    ? sheet === "sections"
+      ? "list"
+      : sheet === "selected" && selected
+        ? "selected"
+        : selected
+          ? "selected"
+          : "list"
+    : selected
+      ? "selected"
+      : "list";
+
+  const activeTab = sheet === "sections" ? "sections" : "map";
+
+  const centerNonce = useRef(0);
+  const panelRef = useRef<HTMLElement>(null);
+  const mapTabRef = useRef<HTMLButtonElement>(null);
+  const sectionsTabRef = useRef<HTMLButtonElement>(null);
+  const pendingFocusReturn = useRef(false);
+  const lastSelectedRef = useRef<string | null>(null);
+
+  const covered = populated.length;
+  const total = sectionIds.length;
+  const selectedPhotos = selected ? photos : [];
+
+  function selectSection(
+    section: string | null,
+    source: SelectionSource = "map",
+  ) {
     const next = new URLSearchParams(searchParams);
     const wasOpen = searchParams.has("section");
 
@@ -128,17 +199,95 @@ export default function Home({ loaderData }: Route.ComponentProps) {
     // whole map; changing or closing replaces, so stepping around the bowl does
     // not pile up entries.
     setSearchParams(next, { replace: wasOpen, preventScrollReset: true });
+
+    if (section) {
+      if (source === "list" || source === "search") {
+        centerNonce.current += 1;
+        setCenterRequest({
+          id: section,
+          zoom: compact && (source === "list" || source === "search"),
+          nonce: centerNonce.current,
+        });
+      }
+      if (compact) setSheet("selected");
+    } else if (compact && sheet === "selected") {
+      closeSheet();
+    }
   }
 
-  useSectionKeyboard({ selected, onSelect: selectSection });
+  function openSectionsSheet() {
+    if (!compact) return;
+    setSheet((current) => (current === "sections" ? current : "sections"));
+  }
 
-  const level = selected ? sectionLevel(selected) : 2;
-  const onLevel = sectionOrder(
-    sectionIds.filter((id) => sectionLevel(id) === level),
-  );
+  function closeSheet() {
+    pendingFocusReturn.current = compact && sheet !== null;
+    setSheet(null);
+  }
+
+  // A deep-linked Section applies after hydration; on a phone open its sheet
+  // once so the selection isn't invisible under the map.
+  useEffect(() => {
+    if (!hydrated) return;
+    if (compact && selected && selected !== lastSelectedRef.current) {
+      setSheet((current) => current ?? "selected");
+    }
+    lastSelectedRef.current = selected;
+  }, [hydrated, compact, selected]);
+
+  // Move focus into the sheet when it opens and back to the Map tab on close.
+  useEffect(() => {
+    if (!compact) return;
+
+    if (sheet) {
+      // Wait a frame so the sheet's visibility transition has started before
+      // moving focus into it.
+      const frame = window.requestAnimationFrame(() => {
+        const panel = panelRef.current;
+        if (!panel) return;
+        const target =
+          panel.querySelector<HTMLElement>("[data-sheet-autofocus]") ?? panel;
+        target.focus({ preventScroll: true });
+      });
+      return () => window.cancelAnimationFrame(frame);
+    }
+
+    if (pendingFocusReturn.current) {
+      pendingFocusReturn.current = false;
+      mapTabRef.current?.focus({ preventScroll: true });
+    }
+  }, [compact, sheet, panelView]);
+
+  // Leaving the compact layout closes the sheet without stealing focus.
+  useEffect(() => {
+    if (compact || !sheet) return;
+    pendingFocusReturn.current = false;
+    const frame = window.requestAnimationFrame(() => setSheet(null));
+    return () => window.cancelAnimationFrame(frame);
+  }, [compact, sheet]);
+
+  // Escape closes the sheet. Backdrop clicks do the same.
+  useEffect(() => {
+    if (!compact || !sheet) return;
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        pendingFocusReturn.current = true;
+        setSheet(null);
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [compact, sheet]);
+
+  useSectionKeyboard({
+    selected,
+    onSelect: (section) => selectSection(section, "map"),
+  });
+
 
   return (
-    <div className="home">
+    <>
       <h1 className="sr-only">
         Seat views from every Section at Stadium Bukit Jalil
       </h1>
@@ -147,302 +296,600 @@ export default function Home({ loaderData }: Route.ComponentProps) {
         dangerouslySetInnerHTML={{ __html: JSON.stringify(stadiumSchema) }}
       />
 
-      <div className="home-nodes">
-        {([1, 2, 3] as const).map((n) => (
-          <button
-            key={n}
-            type="button"
-            className="home-node"
-            data-on={selected !== null && level === n ? "" : undefined}
-            onClick={() => {
-              const first =
-                sectionIds.find(
-                  (id) => sectionLevel(id) === n && photographed.has(id),
-                ) ?? sectionIds.find((id) => sectionLevel(id) === n);
-              if (first) selectSection(first);
-            }}
-          >
-            Level {n}
-            <em>
-              {loaderData.populatedSections.filter(
-                (id) => sectionLevel(id) === n,
-              ).length}{" "}
-              photographed
-            </em>
-          </button>
-        ))}
-
-        {selected && <FindSection onSelect={selectSection} />}
-      </div>
-
-      <div className="home-body">
-        <section className="home-stage">
-          {selected ? (
-            <>
-              <div className="home-photo">
-                {photos[0] ? (
-                  <SectionPhoto
-                    key={selected}
-                    section={selected}
-                    photos={photos}
-                  />
-                ) : (
-                  <div className="home-nophoto">
-                    <p>No photo for Section {selected} yet.</p>
-                    <p className="text-sm">
-                      If you have one, it would help the next person decide.{" "}
-                      <Link
-                        to={`/contribute?section=${sectionSlug(selected)}`}
-                        className="text-primary underline-offset-4 hover:underline"
-                      >
-                        Share a photo
-                      </Link>
-                    </p>
-                  </div>
-                )}
-              </div>
-              <div className="home-cap">
-                <b>Section {selected}</b>
-                <span>Level {sectionLevel(selected)}</span>
-                <span>
-                  {photos.length} photo{photos.length === 1 ? "" : "s"}
-                </span>
-                <span className="home-date">
-                  {photos[0]?.date ?? "undated"}
-                </span>
-              </div>
-            </>
-          ) : (
-            <HomeHero onSelect={selectSection} />
-          )}
-        </section>
-
-        <aside className="home-rail">
-          <div className="home-map">
-            <SectionLocator
-              populated={loaderData.populatedSections}
-              selected={selected}
-              onSelect={selectSection}
+      <main id="main" className="home-shell">
+        <section className="map-pane" aria-label="Seat map">
+          <div className="map-toolbar">
+            <SearchForm
+              id="toolbar-search"
+              query={query}
+              error={
+                searchError?.source === "toolbar-search"
+                  ? searchError.message
+                  : null
+              }
+              onQueryChange={(value) => {
+                setQuery(value);
+                setSearchError(null);
+              }}
+              onSubmit={() => submitSearch("toolbar-search")}
             />
+
+            <div
+              className="segment"
+              role="group"
+              aria-label="Filter by Level"
+            >
+              {LEVELS.map((item) => (
+                <button
+                  key={item.value}
+                  type="button"
+                  className="level-btn"
+                  aria-pressed={activeLevel === item.value}
+                  onClick={() => setActiveLevel(item.value)}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+
+            <span
+              className="coverage-badge"
+              title="Sections with fan photos"
+            >
+              <strong>{covered}</strong> / <span>{total}</span>{" "}
+              <span className="coverage-label">covered</span>
+            </span>
           </div>
 
-          {selected && (
-            <div className="home-readout">
-              <div>
-                <span>Section</span>
-                <b>{selected}</b>
-              </div>
-              <div>
-                <span>Level</span>
-                <b>{sectionLevel(selected)}</b>
-              </div>
-              <div>
-                <span>Photos</span>
-                <b>{photos.length}</b>
-              </div>
-            </div>
-          )}
+          <div className="map-stage">
+            <SeatPlan
+              populated={populated}
+              counts={counts}
+              selected={selected}
+              activeLevel={activeLevel}
+              onSelect={(section) => selectSection(section, "map")}
+              centerRequest={centerRequest}
+            />
+          </div>
+        </section>
 
-          {selected && (
-            <div className="home-jump">
-              <button
-                type="button"
-                onClick={() => {
-                  const { left } = sectionNeighbours(selected, sectionIds);
-                  selectSection(left);
-                }}
-              >
-                <HugeiconsIcon icon={ArrowLeft01Icon} aria-hidden />
-                {sectionNeighbours(selected, sectionIds).left}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const { right } = sectionNeighbours(selected, sectionIds);
-                  selectSection(right);
-                }}
-              >
-                {sectionNeighbours(selected, sectionIds).right}
-                <HugeiconsIcon icon={ArrowRight01Icon} aria-hidden />
-              </button>
-            </div>
-          )}
-
-          <ol className="home-list">
-            {onLevel.map((id) => (
-              <li key={id}>
-                <button
-                  type="button"
-                  className="home-row"
-                  data-on={id === selected ? "" : undefined}
-                  style={{ opacity: photographed.has(id) ? 1 : 0.7 }}
-                  onClick={() => selectSection(id)}
-                >
-                  <b>{id}</b>
-                  <span>Level {sectionLevel(id)}</span>
-                  <span>{loaderData.counts[id] ?? 0} ph.</span>
-                </button>
-              </li>
-            ))}
-          </ol>
-        </aside>
-      </div>
-    </div>
-  );
-}
-
-/**
- * One Section's photo at the size the view deserves, with the Section's other
- * photos as a thin strip under it. The parent keys this by Section so a new
- * Section starts at its first photo.
- */
-function SectionPhoto({
-  section,
-  photos,
-}: {
-  section: string;
-  photos: Contribution[];
-}) {
-  const [chosen, setChosen] = useState(0);
-  const active = Math.min(chosen, photos.length - 1);
-  const photo = photos[active];
-
-  return (
-    <figure className="flex h-full min-h-0 flex-col">
-      <div className="min-h-0 flex-1 overflow-hidden">
-        <img
-          src={photoUrl(photo.photo)}
-          alt={photo.caption ?? `View from Section ${section}`}
-          className="home-shot"
-        />
-      </div>
-      {photos.length > 1 && (
-        <div
-          className="border-border flex shrink-0 gap-2 border-t p-2"
-          role="group"
-          aria-label={`Photos of Section ${section}`}
+        <aside
+          ref={panelRef}
+          className={cn("side-panel", compact && sheet && "is-open")}
+          tabIndex={-1}
+          aria-label="Sections and photos"
+          inert={compact && !sheet ? true : undefined}
+          aria-hidden={compact && !sheet ? true : undefined}
         >
-          {photos.map((item, position) => (
-            <button
-              key={item.submissionId}
-              type="button"
-              aria-current={position === active ? "true" : undefined}
-              aria-label={`Photo ${position + 1} of ${photos.length}`}
-              onClick={() => setChosen(position)}
-              className={cn(
-                "overflow-hidden rounded border-2 leading-none transition-colors",
-                position === active
-                  ? "border-primary"
-                  : "border-transparent hover:border-muted-foreground",
-              )}
-            >
-              <img
-                src={photoUrl(item.photo)}
-                alt=""
-                className="bg-muted h-12 w-16 object-cover"
+          <div className="sheet-handle" aria-hidden="true">
+            <span />
+          </div>
+          <div className="panel-content">
+            {panelView === "selected" && selected ? (
+              <SelectedPanel
+                section={selected}
+                level={sectionLevel(selected)}
+                photos={selectedPhotos}
+                onBack={() => selectSection(null, "back")}
+                onClose={closeSheet}
               />
-            </button>
-          ))}
-        </div>
-      )}
-    </figure>
+            ) : (
+              <ListPanel
+                activeLevel={activeLevel}
+                setActiveLevel={setActiveLevel}
+                query={query}
+                counts={counts}
+                coveredByLevel={coveredByLevel(populated)}
+                totalsByLevel={totalsByLevel}
+                selected={selected}
+                searchError={
+                  searchError?.source === "list-search"
+                    ? searchError.message
+                    : null
+                }
+                onQueryChange={(value) => {
+                  setQuery(value);
+                  setSearchError(null);
+                }}
+                onSubmit={() => submitSearch("list-search")}
+                onClear={() => {
+                  setQuery("");
+                  setSearchError(null);
+                }}
+                onSelect={(section) => selectSection(section, "list")}
+                onClose={closeSheet}
+              />
+            )}
+          </div>
+        </aside>
+
+        {compact && sheet && (
+          <div
+            className="sheet-backdrop is-visible"
+            aria-hidden="true"
+            onClick={closeSheet}
+          />
+        )}
+      </main>
+
+      <nav className="tabbar" aria-label="App navigation">
+        <button
+          ref={mapTabRef}
+          type="button"
+          className={cn("tab", activeTab === "map" && "is-active")}
+          aria-pressed={activeTab === "map"}
+          onClick={() => {
+            if (sheet) closeSheet();
+          }}
+        >
+          <span className="tab-icon" aria-hidden="true">
+            <TabIcon name="map" />
+          </span>
+          <span>Map</span>
+        </button>
+        <button
+          ref={sectionsTabRef}
+          type="button"
+          className={cn("tab", activeTab === "sections" && "is-active")}
+          aria-pressed={activeTab === "sections"}
+          onClick={openSectionsSheet}
+        >
+          <span className="tab-icon" aria-hidden="true">
+            <TabIcon name="sections" />
+          </span>
+          <span>Sections</span>
+        </button>
+        <Link to="/contribute" className="tab" aria-label="Share a photo">
+          <span className="tab-icon" aria-hidden="true">
+            <TabIcon name="share" />
+          </span>
+          <span>Share</span>
+        </Link>
+      </nav>
+    </>
   );
+
+  function submitSearch(source: string) {
+    if (!query.trim()) return;
+    const found = findSectionByQuery(query, sectionIds);
+    if (!found) {
+      setSearchError({
+        source,
+        message: `No section matches “${query.trim()}”. Check the number on your ticket.`,
+      });
+      return;
+    }
+    setQuery("");
+    setSearchError(null);
+    selectSection(found, "search");
+  }
 }
 
-function useSectionSearch(onSelect: (section: string) => void) {
-  const [value, setValue] = useState("");
-  const [invalid, setInvalid] = useState(false);
+const totalsByLevel: Record<number, number> = { 1: 0, 2: 0, 3: 0 };
+for (const id of sectionIds) totalsByLevel[sectionLevel(id)] += 1;
 
-  return {
-    value,
-    invalid,
-    onChange(event: ChangeEvent<HTMLInputElement>) {
-      setValue(event.target.value);
-      setInvalid(false);
-    },
-    onSubmit(event: FormEvent<HTMLFormElement>) {
-      event.preventDefault();
-
-      const found = findSectionByQuery(value, sectionIds);
-      if (!found) {
-        setInvalid(true);
-        return;
-      }
-
-      setValue("");
-      setInvalid(false);
-      onSelect(found);
-    },
-  };
+function coveredByLevel(populated: string[]): Record<number, number> {
+  const covered: Record<number, number> = { 1: 0, 2: 0, 3: 0 };
+  for (const id of populated) covered[sectionLevel(id)] += 1;
+  return covered;
 }
 
-function FindSection({ onSelect }: { onSelect: (section: string) => void }) {
-  const search = useSectionSearch(onSelect);
+function SearchForm({
+  id,
+  query,
+  error,
+  panel = false,
+  onQueryChange,
+  onSubmit,
+}: {
+  id: string;
+  query: string;
+  error: string | null;
+  panel?: boolean;
+  onQueryChange: (value: string) => void;
+  onSubmit: () => void;
+}) {
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    onSubmit();
+    if (!query.trim()) {
+      const input = event.currentTarget.querySelector("input");
+      input?.focus();
+    }
+  }
+
+  function handleChange(event: ChangeEvent<HTMLInputElement>) {
+    onQueryChange(event.target.value);
+  }
 
   return (
-    <form className="home-find" onSubmit={search.onSubmit}>
+    <form
+      className={cn("search-form", panel && "panel-search")}
+      role="search"
+      onSubmit={handleSubmit}
+    >
+      <span className="search-icon" aria-hidden="true">
+        <HugeiconsIcon icon={Search01Icon} size={16} />
+      </span>
+      <label className="sr-only" htmlFor={id}>
+        Search sections
+      </label>
       <input
-        value={search.value}
-        placeholder="Find your Section — 201A-B"
-        aria-label="Find your Section"
-        aria-invalid={search.invalid}
-        aria-describedby={search.invalid ? "home-find-error" : undefined}
-        data-invalid={search.invalid ? "" : undefined}
-        onChange={search.onChange}
+        id={id}
+        type="search"
+        value={query}
+        placeholder="Search section"
+        autoComplete="off"
+        spellCheck={false}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? `${id}-error` : undefined}
+        onChange={handleChange}
       />
-      <button type="submit">Find</button>
-      {search.invalid && (
-        <span id="home-find-error" role="alert" className="home-error">
-          No Section matches that. Check the number on your ticket.
-        </span>
+      <button type="submit" className="search-go" aria-label="Find section">
+        Go
+      </button>
+      {error && (
+        <p className="form-error" id={`${id}-error`} role="alert">
+          {error}
+        </p>
       )}
     </form>
   );
 }
 
-/**
- * The first visit, before a Section is chosen: the title at display size and the
- * one job — type a Section number. The top-bar find field stays hidden until
- * there is a Section, so the page never shows two search controls at once.
- */
-function HomeHero({ onSelect }: { onSelect: (section: string) => void }) {
-  const search = useSectionSearch(onSelect);
+function ListPanel({
+  activeLevel,
+  setActiveLevel,
+  query,
+  counts,
+  coveredByLevel: coveredLevels,
+  totalsByLevel: totals,
+  selected,
+  searchError,
+  onQueryChange,
+  onSubmit,
+  onClear,
+  onSelect,
+  onClose,
+}: {
+  activeLevel: number;
+  setActiveLevel: (level: number) => void;
+  query: string;
+  counts: Record<string, number>;
+  coveredByLevel: Record<number, number>;
+  totalsByLevel: Record<number, number>;
+  selected: string | null;
+  searchError: string | null;
+  onQueryChange: (value: string) => void;
+  onSubmit: () => void;
+  onClear: () => void;
+  onSelect: (section: string) => void;
+  onClose: () => void;
+}) {
+  const needle = normaliseQuery(query);
+  const filtered = orderedSectionIds.filter((id) => {
+    const level = sectionLevel(id);
+    if (activeLevel !== 0 && level !== activeLevel) return false;
+    if (!needle) return true;
+    return normaliseQuery(id).includes(needle);
+  });
+
+  const groups: Record<number, string[]> = { 1: [], 2: [], 3: [] };
+  for (const id of filtered) groups[sectionLevel(id)].push(id);
+
+  const summary =
+    filtered.length === orderedSectionIds.length
+      ? `${orderedSectionIds.length} sections`
+      : `${filtered.length} / ${orderedSectionIds.length}`;
 
   return (
-    <div className="home-hero">
-      <div className="home-hero-inner">
-        <p className="home-hero-title">See the view from your Section</p>
-        <span className="home-hero-rule" aria-hidden />
-        <p className="home-hero-sub">
-          Fan photos from Stadium Bukit Jalil, before you buy.
-        </p>
-
-        <form className="home-hero-find" onSubmit={search.onSubmit}>
-          <label htmlFor="home-hero-section">Find your Section</label>
-          <div className="home-hero-field">
-            <input
-              id="home-hero-section"
-              value={search.value}
-              placeholder="e.g. 201A-B, 332, 124"
-              aria-invalid={search.invalid}
-              aria-describedby={search.invalid ? "home-hero-error" : undefined}
-              data-invalid={search.invalid ? "" : undefined}
-              onChange={search.onChange}
-            />
-            <button type="submit">Find</button>
-          </div>
-          {search.invalid && (
-            <span
-              id="home-hero-error"
-              role="alert"
-              className="home-error home-error--inline"
-            >
-              No Section matches that. Check the number on your ticket.
+    <div className="flex min-h-0 flex-1 flex-col">
+      <header className="panel-head">
+        <div className="panel-head-row">
+          <h2 className="panel-title">Sections</h2>
+          <div className="panel-head-actions">
+            <span className="panel-summary" aria-hidden="true">
+              {summary}
             </span>
-          )}
-        </form>
+            <button
+              type="button"
+              className="icon-btn sheet-close"
+              data-sheet-autofocus
+              onClick={onClose}
+              aria-label="Close sections list"
+            >
+              <svg
+                viewBox="0 0 16 16"
+                width="14"
+                height="14"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                aria-hidden="true"
+              >
+                <path d="m3.5 3.5 9 9M12.5 3.5l-9 9" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <SearchForm
+          id="list-search"
+          query={query}
+          error={searchError}
+          panel
+          onQueryChange={onQueryChange}
+          onSubmit={onSubmit}
+        />
+
+        <div
+          className="segment sheet-levels"
+          role="group"
+          aria-label="Filter by Level"
+        >
+          {LEVELS.map((item) => (
+            <button
+              key={item.value}
+              type="button"
+              className="level-btn"
+              aria-pressed={activeLevel === item.value}
+              onClick={() => setActiveLevel(item.value)}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+      </header>
+
+      <div className="list-scroll">
+        {filtered.length === 0 ? (
+          <div className="empty-list">
+            <p>No sections match “{query.trim()}”.</p>
+            <button type="button" className="text-btn" onClick={onClear}>
+              Clear search
+            </button>
+          </div>
+        ) : (
+          [1, 2, 3].map((level) => {
+            const list = groups[level];
+            if (list.length === 0) return null;
+            const coveredCount = coveredLevels[level] ?? 0;
+            const totalCount = totals[level] ?? 0;
+
+            return (
+              <section
+                key={level}
+                className="group"
+                aria-labelledby={`list-level-${level}`}
+              >
+                <h3 className="group-head" id={`list-level-${level}`}>
+                  <span>Level {level}</span>
+                  <span
+                    className="group-count"
+                    aria-label={`${coveredCount} of ${totalCount} have photos`}
+                  >
+                    {coveredCount} / {totalCount}
+                  </span>
+                </h3>
+                <ul className="rows">
+                  {list.map((id) => {
+                    const count = counts[id] ?? 0;
+                    const isSelected = selected === id;
+                    return (
+                      <li key={id}>
+                        <button
+                          type="button"
+                          className="row"
+                          aria-pressed={isSelected}
+                          aria-label={`Section ${id}, Level ${sectionLevel(id)}, ${
+                            count > 0
+                              ? photoCountText(count)
+                              : "no photos yet"
+                          }`}
+                          onClick={() => onSelect(id)}
+                        >
+                          <span className="row-id">{id}</span>
+                          <span
+                            className={cn(
+                              "badge",
+                              count > 0 ? "badge-count" : "badge-empty",
+                            )}
+                          >
+                            {count > 0 ? photoCountText(count) : "No photos"}
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            );
+          })
+        )}
       </div>
+
+      <footer className="list-foot">
+        <Link to="/contributors" className="text-btn">
+          Contributors
+        </Link>
+      </footer>
     </div>
+  );
+}
+
+function SelectedPanel({
+  section,
+  level,
+  photos,
+  onBack,
+  onClose,
+}: {
+  section: string;
+  level: number;
+  photos: Contribution[];
+  onBack: () => void;
+  onClose: () => void;
+}) {
+  const count = photos.length;
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <header className="detail-head">
+        <div className="detail-top">
+          <button
+            type="button"
+            className="icon-btn back-btn"
+            onClick={onBack}
+            aria-label="Back to sections"
+            title="Back to sections"
+          >
+            <svg
+              viewBox="0 0 16 16"
+              width="15"
+              height="15"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M13 8H3M7 4 3 8l4 4" />
+            </svg>
+          </button>
+          <div className="detail-meta">
+            <span className="pill">Level {level}</span>
+            <span className="pill pill-strong">{photoCountText(count)}</span>
+          </div>
+          <button
+            type="button"
+            className="icon-btn sheet-close"
+            data-sheet-autofocus
+            onClick={onClose}
+            aria-label="Close section photos"
+          >
+            <svg
+              viewBox="0 0 16 16"
+              width="14"
+              height="14"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              aria-hidden="true"
+            >
+              <path d="m3.5 3.5 9 9M12.5 3.5l-9 9" />
+            </svg>
+          </button>
+        </div>
+        <h2 className="detail-title">Section {section}</h2>
+      </header>
+
+      <div className="selected-body">
+        {count > 0 ? (
+          <div className="photo-strip">
+            {photos.map((photo, index) => (
+              <figure key={photo.submissionId} className="photo-card">
+                <img
+                  src={photoUrl(photo.photo)}
+                  alt={photoAlt(photo, section)}
+                  loading={index === 0 ? "eager" : "lazy"}
+                  decoding="async"
+                />
+                <figcaption>
+                  <PhotoCredit photo={photo} />
+                </figcaption>
+              </figure>
+            ))}
+          </div>
+        ) : (
+          <div className="empty-state">
+            <span className="empty-icon" aria-hidden="true">
+              <svg
+                viewBox="0 0 24 24"
+                width="21"
+                height="21"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.7"
+              >
+                <path
+                  d="M4 8.5h3l1.3-2h7.4l1.3 2h3v10H4z"
+                  strokeLinejoin="round"
+                />
+                <circle cx="12" cy="13.5" r="3.2" />
+              </svg>
+            </span>
+            <h3>No photos for this section yet</h3>
+            <p>Be the first to add one.</p>
+            <Link
+              to={`/contribute?section=${sectionSlug(section)}`}
+              className="btn btn-primary"
+            >
+              Share a photo
+            </Link>
+          </div>
+        )}
+      </div>
+
+      <footer className="detail-foot">
+        <Link
+          to={`/${sectionSlug(section)}`}
+          className="btn btn-primary open-btn"
+        >
+          Open section <span aria-hidden="true">→</span>
+        </Link>
+      </footer>
+    </div>
+  );
+}
+
+function TabIcon({ name }: { name: "map" | "sections" | "share" }) {
+  if (name === "map") {
+    return (
+      <svg
+        viewBox="0 0 22 22"
+        width="21"
+        height="21"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+      >
+        <path d="m3 6.5 5-2 6 2 5-2v11l-5 2-6-2-5 2z" strokeLinejoin="round" />
+        <path d="M8 4.5v11M14 6.5v11" />
+      </svg>
+    );
+  }
+  if (name === "sections") {
+    return (
+      <svg
+        viewBox="0 0 22 22"
+        width="21"
+        height="21"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+      >
+        <path d="M4 6h14M4 11h14M4 16h14" strokeLinecap="round" />
+      </svg>
+    );
+  }
+  return (
+    <svg
+      viewBox="0 0 22 22"
+      width="21"
+      height="21"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+    >
+      <path
+        d="M11 15V4.5M7.5 7.5 11 4l3.5 3.5M4.5 13v4.5h13V13"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
   );
 }
 

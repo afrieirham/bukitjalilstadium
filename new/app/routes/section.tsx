@@ -2,8 +2,6 @@ import { ArrowLeft01Icon, ArrowRight01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Link } from "react-router";
 
-import { PageContainer } from "~/components/core/app-shell";
-import { buttonVariants } from "~/components/core/button";
 import { SectionGallery } from "~/components/widget/section-gallery";
 import { sections } from "~/components/widget/seat-plan-data";
 import { contributions } from "~/data/contributions";
@@ -58,46 +56,63 @@ export function meta({ loaderData }: Route.MetaArgs) {
   ];
 }
 
+function photoCountText(count: number): string {
+  return `${count} photo${count === 1 ? "" : "s"}`;
+}
+
 export default function Section({ loaderData }: Route.ComponentProps) {
   const { section, photos, left, right } = loaderData;
   const title = sectionTitle(section);
   const description = sectionDescription(section);
   const contributeHref = `/contribute?section=${sectionSlug(section)}`;
+  const leftCount = sectionPhotos(contributions, left).length;
+  const rightCount = sectionPhotos(contributions, right).length;
 
   return (
-    <PageContainer className="flex max-w-5xl flex-col gap-8">
-      <Link
-        to="/"
-        className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "-ml-2 self-start")}
-      >
-        <HugeiconsIcon icon={ArrowLeft01Icon} />
-        Seat map
-      </Link>
-
-      <header className="flex flex-col gap-3">
-        <h1 className="text-3xl font-semibold tracking-tight text-balance">
-          Section {section}
-        </h1>
-        <div className="bg-primary h-[3px] w-16" aria-hidden />
-        <p className="text-muted-foreground max-w-prose">{description}</p>
+    <main id="main" className="section-page">
+      <header className="section-title-row">
+        <Link
+          to="/"
+          className="back-pill"
+          aria-label="Back to seat map"
+        >
+          <HugeiconsIcon icon={ArrowLeft01Icon} size={14} aria-hidden />
+          Map
+        </Link>
+        <h1>Section {section}</h1>
+        <div className="detail-meta">
+          <span className="pill">Level {sectionLevel(section)}</span>
+          <span className="pill pill-strong">
+            {photoCountText(photos.length)}
+          </span>
+        </div>
       </header>
+      <p className="sr-only">{description}</p>
 
-      <nav className="flex items-center justify-between gap-4">
-        <SectionLink slug={sectionSlug(left)} label={left} side="left" />
-        <SectionLink slug={sectionSlug(right)} label={right} side="right" />
-      </nav>
-
-      <SectionGallery
-        section={section}
-        photos={photos}
-        className="sm:grid-cols-2"
-      />
+      <SectionGallery key={section} section={section} photos={photos} />
 
       {photos.length > 0 && (
-        <Link to={contributeHref} className="text-muted-foreground text-sm hover:underline">
-          Got a better photo? Share it with us.
-        </Link>
+        <div className="section-share-row">
+          <Link to={contributeHref} className="text-btn">
+            Got a better photo? Share a photo
+          </Link>
+        </div>
       )}
+
+      <nav className="neighbours" aria-label="Nearby sections">
+        <NeighbourLink
+          slug={sectionSlug(left)}
+          section={left}
+          count={leftCount}
+          side="left"
+        />
+        <NeighbourLink
+          slug={sectionSlug(right)}
+          section={right}
+          count={rightCount}
+          side="right"
+        />
+      </nav>
 
       <script
         type="application/ld+json"
@@ -122,33 +137,52 @@ export default function Section({ loaderData }: Route.ComponentProps) {
           }),
         }}
       />
-    </PageContainer>
+    </main>
   );
 }
 
-function SectionLink({
+function NeighbourLink({
   slug,
-  label,
+  section,
+  count,
   side,
 }: {
   slug: string;
-  label: string;
+  section: string;
+  count: number;
   side: "left" | "right";
 }) {
   const isRight = side === "right";
+  const meta = `Level ${sectionLevel(section)} · ${photoCountText(count)}`;
 
   return (
     <Link
       to={`/${slug}`}
       rel={isRight ? "prev" : "next"}
-      className={cn(
-        buttonVariants({ variant: "outline", size: "sm" }),
-        isRight && "ml-auto",
-      )}
+      className={cn("neighbour", isRight && "neighbour-right")}
+      aria-label={`${isRight ? "Next" : "Previous"} section ${section}, ${meta}`}
     >
-      {!isRight && <HugeiconsIcon icon={ArrowLeft01Icon} />}
-      Section {label}
-      {isRight && <HugeiconsIcon icon={ArrowRight01Icon} />}
+      <span className="neighbour-dir">
+        {!isRight && (
+          <HugeiconsIcon
+            icon={ArrowLeft01Icon}
+            size={12}
+            aria-hidden
+            className="inline"
+          />
+        )}
+        {isRight ? "Next" : "Previous"}
+        {isRight && (
+          <HugeiconsIcon
+            icon={ArrowRight01Icon}
+            size={12}
+            aria-hidden
+            className="inline"
+          />
+        )}
+      </span>
+      <strong>Section {section}</strong>
+      <span className="neighbour-meta">{meta}</span>
     </Link>
   );
 }
