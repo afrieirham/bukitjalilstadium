@@ -28,6 +28,7 @@ yarn-error.log*
 # local env files
 .env*.local
 .env
+.dev.vars
 
 # vercel
 .vercel
@@ -35,6 +36,12 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# React Router
+/.react-router/
+
+# Wrangler local state
+/.wrangler/
 
 # hermes tool state
 .hermes/

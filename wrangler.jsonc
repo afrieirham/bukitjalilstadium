@@ -9,7 +9,7 @@
   // This file is the source of truth for the Pages project, so the dashboard
   // can manage Secrets only. The BUCKET (R2) and RATE_LIMIT (KV) bindings are
   // inserted right after compatibility_date by
-  // new/scripts/setup-contribute-credentials.sh, which also fills in the
+  // scripts/setup-contribute-credentials.sh, which also fills in the
   // Turnstile site key below.
 
   "vars": {

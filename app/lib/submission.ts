@@ -30,7 +30,7 @@ export interface ContributionFile {
   contents: string;
 }
 
-export const CONTRIBUTIONS_DIR = "new/data/contributions";
+export const CONTRIBUTIONS_DIR = "data/contributions";
 
 function text(value: string, max: number): string | null {
   const trimmed = value.trim();

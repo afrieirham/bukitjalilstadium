@@ -56,5 +56,5 @@ carry the predecessor's centred mark and are left exactly as they are.
 - Changing the artwork only affects photos published after the change. Making it
   retroactive is a deliberate migration — bump the marker version and process
   the keys you mean to.
-- `sharp` lives in `new/tools/watermark/`, not the app's `package.json`, so its
+- `sharp` lives in `tools/watermark/`, not the app's `package.json`, so its
   native binary never enters the static build.

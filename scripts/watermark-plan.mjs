@@ -2,7 +2,7 @@
  * The reasoning half of the publish-time watermark: which photos need it, and
  * what the overlay looks like. Kept free of `sharp`, S3 and the filesystem so
  * it runs under `node --test scripts/` without the tool's dependencies
- * installed. The IO half is `new/tools/watermark/watermark.mjs`.
+ * installed. The IO half is `tools/watermark/watermark.mjs`.
  *
  * Plain `.mjs` rather than TypeScript for the same reason as
  * `generate-referenced-photos.mjs`: this runs as a CI step under whatever Node
@@ -21,7 +21,7 @@ export const WATERMARK_OPACITY = 0.1;
 export const WATERMARKED_METADATA_KEY = "watermarked";
 export const WATERMARKED_METADATA_VALUE = "v1";
 
-// The shape the contribute form accepts (new/app/lib/submission.ts). Only keys
+// The shape the contribute form accepts (app/lib/submission.ts). Only keys
 // this site uploaded through the form may be watermarkable, which is what keeps
 // the legacy `seats/*` photos out of reach.
 const PENDING_PHOTO_KEY = /^pending\/[0-9a-f-]{36}\.(jpg|png)$/;

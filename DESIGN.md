@@ -211,7 +211,7 @@ numerals are set on `body`.
 - One accent, one family, photos unfiltered, light default with a persisted
   dark theme and a visible toggle. A change that needs a second accent, a
   novelty face, or a photo filter is a different world, not this one.
-- Data (`new/data` and `new/app/data`), `functions/`, `wrangler.jsonc` and
+- Data (`data` and `app/data`), `functions/`, `wrangler.jsonc` and
   workflows stay untouched by visual work.
 
 ## Provenance

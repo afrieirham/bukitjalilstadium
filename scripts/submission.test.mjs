@@ -126,8 +126,8 @@ test("writes one contribution file per photo, in order", () => {
   assert.deepEqual(
     files.map((file) => file.path),
     [
-      "new/data/contributions/c-abc123/photo-1.json",
-      "new/data/contributions/c-abc123/photo-2.json",
+      "data/contributions/c-abc123/photo-1.json",
+      "data/contributions/c-abc123/photo-2.json",
     ],
   );
 
