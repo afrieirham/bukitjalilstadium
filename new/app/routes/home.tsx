@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -17,6 +18,7 @@ import {
 import { photoAlt, PhotoCredit } from "~/components/widget/photo-credit";
 import { PhotoLightbox } from "~/components/widget/photo-lightbox";
 import { SeatPlan } from "~/components/widget/seat-plan";
+import { TabIcon } from "~/components/widget/tab-bar";
 import { sections } from "~/components/widget/seat-plan-data";
 import { contributions } from "~/data/contributions";
 import { useHydrated } from "~/hooks/use-hydrated";
@@ -147,6 +149,7 @@ export default function Home({ loaderData }: Route.ComponentProps) {
 
   const slug = searchParams.get("section");
   const matched = sectionIds.find((id) => sectionSlug(id) === slug) ?? null;
+  const sectionsRequested = searchParams.get("sections") === "1";
 
   // The prerendered HTML never has a Section selected, because a static host
   // cannot build every ?section= variant. Selection is applied after hydration.
@@ -183,6 +186,7 @@ export default function Home({ loaderData }: Route.ComponentProps) {
   const sectionsTabRef = useRef<HTMLButtonElement>(null);
   const pendingFocusReturn = useRef(false);
   const lastSelectedRef = useRef<string | null>(null);
+  const sectionsRequestHandled = useRef(false);
 
   const covered = populated.length;
   const total = sectionIds.length;
@@ -195,8 +199,12 @@ export default function Home({ loaderData }: Route.ComponentProps) {
     const next = new URLSearchParams(searchParams);
     const wasOpen = searchParams.has("section");
 
-    if (section) next.set("section", sectionSlug(section));
-    else next.delete("section");
+    if (section) {
+      next.set("section", sectionSlug(section));
+      next.delete("sections");
+    } else {
+      next.delete("section");
+    }
 
     // Opening pushes a history entry so the browser Back button returns to the
     // whole map; changing or closing replaces, so stepping around the bowl does
@@ -228,9 +236,17 @@ export default function Home({ loaderData }: Route.ComponentProps) {
     setSheet("sections");
   }
 
+  const removeSectionsParam = useCallback(() => {
+    if (!searchParams.has("sections")) return;
+    const next = new URLSearchParams(searchParams);
+    next.delete("sections");
+    setSearchParams(next, { replace: true, preventScrollReset: true });
+  }, [searchParams, setSearchParams]);
+
   function closeSheet() {
     pendingFocusReturn.current = compact && sheet !== null;
     setSheet(null);
+    removeSectionsParam();
   }
 
   // A deep-linked Section applies after hydration; on a phone open its sheet
@@ -242,6 +258,21 @@ export default function Home({ loaderData }: Route.ComponentProps) {
     }
     lastSelectedRef.current = selected;
   }, [hydrated, compact, selected]);
+
+  // The Share page links back to the Sections drawer as /?sections=1. Open it
+  // once on compact layouts, then drop the param when the sheet closes so it
+  // does not reopen.
+  useEffect(() => {
+    if (!sectionsRequested) {
+      sectionsRequestHandled.current = false;
+      return;
+    }
+    if (!hydrated || !compact || selected) return;
+    if (sectionsRequestHandled.current) return;
+    sectionsRequestHandled.current = true;
+    setSearchError(null);
+    setSheet("sections");
+  }, [hydrated, compact, selected, sectionsRequested]);
 
   // Move focus into the sheet when it opens and back to the Map tab on close.
   useEffect(() => {
@@ -270,9 +301,12 @@ export default function Home({ loaderData }: Route.ComponentProps) {
   useEffect(() => {
     if (compact || !sheet) return;
     pendingFocusReturn.current = false;
-    const frame = window.requestAnimationFrame(() => setSheet(null));
+    const frame = window.requestAnimationFrame(() => {
+      setSheet(null);
+      removeSectionsParam();
+    });
     return () => window.cancelAnimationFrame(frame);
-  }, [compact, sheet]);
+  }, [compact, sheet, removeSectionsParam]);
 
   // Escape closes the sheet. Backdrop clicks do the same.
   useEffect(() => {
@@ -282,11 +316,12 @@ export default function Home({ loaderData }: Route.ComponentProps) {
         event.preventDefault();
         pendingFocusReturn.current = true;
         setSheet(null);
+        removeSectionsParam();
       }
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [compact, sheet]);
+  }, [compact, sheet, removeSectionsParam]);
 
   useSectionKeyboard({
     selected,
@@ -886,54 +921,6 @@ function SelectedPanel({
         />
       )}
     </div>
-  );
-}
-
-function TabIcon({ name }: { name: "map" | "sections" | "share" }) {
-  if (name === "map") {
-    return (
-      <svg
-        viewBox="0 0 22 22"
-        width="21"
-        height="21"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.8"
-      >
-        <path d="m3 6.5 5-2 6 2 5-2v11l-5 2-6-2-5 2z" strokeLinejoin="round" />
-        <path d="M8 4.5v11M14 6.5v11" />
-      </svg>
-    );
-  }
-  if (name === "sections") {
-    return (
-      <svg
-        viewBox="0 0 22 22"
-        width="21"
-        height="21"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.8"
-      >
-        <path d="M4 6h14M4 11h14M4 16h14" strokeLinecap="round" />
-      </svg>
-    );
-  }
-  return (
-    <svg
-      viewBox="0 0 22 22"
-      width="21"
-      height="21"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-    >
-      <path
-        d="M11 15V4.5M7.5 7.5 11 4l3.5 3.5M4.5 13v4.5h13V13"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
   );
 }
 

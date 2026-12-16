@@ -236,6 +236,20 @@
   textarea,
   select {
     caret-color: var(--primary);
+    box-sizing: border-box;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .contribute-date {
+    -webkit-appearance: none;
+    appearance: none;
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+  }
+  .contribute-date::-webkit-date-and-time-value {
+    text-align: left;
   }
   ::selection {
     background: var(--selection);
@@ -1362,7 +1376,7 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
-  margin-top: 12px;
+  margin: 0 0 14px;
 }
 .neighbour {
   display: flex;
@@ -1509,6 +1523,17 @@
   }
   .tabbar {
     display: flex;
+  }
+  .tabbar.tabbar-fixed {
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    left: 0;
+  }
+  .has-tabbar {
+    padding-bottom: calc(
+      var(--tabbar-h) + env(safe-area-inset-bottom, 0px) + 24px
+    );
   }
 
   /* The side panel becomes a bottom sheet above the tab bar. */
@@ -1680,6 +1705,7 @@
   }
   .neighbours {
     gap: 8px;
+    margin-bottom: 12px;
   }
   .neighbour {
     padding: 9px 11px;

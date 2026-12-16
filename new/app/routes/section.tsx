@@ -89,16 +89,6 @@ export default function Section({ loaderData }: Route.ComponentProps) {
       </header>
       <p className="sr-only">{description}</p>
 
-      <SectionGallery key={section} section={section} photos={photos} />
-
-      {photos.length > 0 && (
-        <div className="section-share-row">
-          <Link to={contributeHref} className="text-btn">
-            Got a better photo? Share a photo
-          </Link>
-        </div>
-      )}
-
       <nav className="neighbours" aria-label="Nearby sections">
         <NeighbourLink
           slug={sectionSlug(left)}
@@ -113,6 +103,16 @@ export default function Section({ loaderData }: Route.ComponentProps) {
           side="right"
         />
       </nav>
+
+      <SectionGallery key={section} section={section} photos={photos} />
+
+      {photos.length > 0 && (
+        <div className="section-share-row">
+          <Link to={contributeHref} className="text-btn">
+            Got a better photo? Share a photo
+          </Link>
+        </div>
+      )}
 
       <script
         type="application/ld+json"
