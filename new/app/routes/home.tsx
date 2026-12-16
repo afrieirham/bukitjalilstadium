@@ -217,6 +217,7 @@ export default function Home({ loaderData }: Route.ComponentProps) {
 
   function openSectionsSheet() {
     if (!compact) return;
+    setSearchError(null);
     setSheet((current) => (current === "sections" ? current : "sections"));
   }
 
@@ -299,20 +300,22 @@ export default function Home({ loaderData }: Route.ComponentProps) {
       <main id="main" className="home-shell">
         <section className="map-pane" aria-label="Seat map">
           <div className="map-toolbar">
-            <SearchForm
-              id="toolbar-search"
-              query={query}
-              error={
-                searchError?.source === "toolbar-search"
-                  ? searchError.message
-                  : null
-              }
-              onQueryChange={(value) => {
-                setQuery(value);
-                setSearchError(null);
-              }}
-              onSubmit={() => submitSearch("toolbar-search")}
-            />
+            {!(compact && sheet === "sections") && (
+              <SearchForm
+                id="toolbar-search"
+                query={query}
+                error={
+                  searchError?.source === "toolbar-search"
+                    ? searchError.message
+                    : null
+                }
+                onQueryChange={(value) => {
+                  setQuery(value);
+                  setSearchError(null);
+                }}
+                onSubmit={() => submitSearch("toolbar-search")}
+              />
+            )}
 
             <div
               className="segment"
@@ -377,6 +380,7 @@ export default function Home({ loaderData }: Route.ComponentProps) {
               <ListPanel
                 activeLevel={activeLevel}
                 setActiveLevel={setActiveLevel}
+                showSearch={compact && sheet === "sections"}
                 query={query}
                 counts={counts}
                 coveredByLevel={coveredByLevel(populated)}
@@ -512,21 +516,26 @@ function SearchForm({
         <HugeiconsIcon icon={Search01Icon} size={16} />
       </span>
       <label className="sr-only" htmlFor={id}>
-        Search sections
+        Filter or find a section
       </label>
       <input
         id={id}
         type="search"
         value={query}
-        placeholder="Search section"
+        placeholder="Filter or find a section"
+        title="Filters the Section list as you type. Press Enter or Find to select it and centre the map."
         autoComplete="off"
         spellCheck={false}
         aria-invalid={error ? true : undefined}
         aria-describedby={error ? `${id}-error` : undefined}
         onChange={handleChange}
       />
-      <button type="submit" className="search-go" aria-label="Find section">
-        Go
+      <button
+        type="submit"
+        className="search-go"
+        aria-label="Find section on map"
+      >
+        Find
       </button>
       {error && (
         <p className="form-error" id={`${id}-error`} role="alert">
@@ -540,6 +549,7 @@ function SearchForm({
 function ListPanel({
   activeLevel,
   setActiveLevel,
+  showSearch,
   query,
   counts,
   coveredByLevel: coveredLevels,
@@ -554,6 +564,7 @@ function ListPanel({
 }: {
   activeLevel: number;
   setActiveLevel: (level: number) => void;
+  showSearch: boolean;
   query: string;
   counts: Record<string, number>;
   coveredByLevel: Record<number, number>;
@@ -614,14 +625,16 @@ function ListPanel({
           </div>
         </div>
 
-        <SearchForm
-          id="list-search"
-          query={query}
-          error={searchError}
-          panel
-          onQueryChange={onQueryChange}
-          onSubmit={onSubmit}
-        />
+        {showSearch && (
+          <SearchForm
+            id="list-search"
+            query={query}
+            error={searchError}
+            panel
+            onQueryChange={onQueryChange}
+            onSubmit={onSubmit}
+          />
+        )}
 
         <div
           className="segment sheet-levels"

@@ -65,6 +65,9 @@ On the seat plan, colour carries state without a legend:
 - The **selected** Section is solid ink in light (`#18181b`, white text) or
   solid white in dark (`#ffffff`, ink text), so it can never be mistaken for a
   photographed one.
+- Polygon outlines are intentionally fine so small Sections don't get swamped:
+  `1.25px` default, `2.25px` selected, `1.75px` hover and `3.75px` keyboard
+  focus (non-scaling strokes, so they stay crisp at every zoom).
 - **No-photo** Sections stay hollow (white/ink ground with a grey border).
 - The active Level filter dims other Levels' shapes to 18% opacity; the
   selected Section never dims.
@@ -98,17 +101,22 @@ Contributors link in the Sections sheet.
 **Home, map-first.** The home fills `100dvh` between chrome and its mobile tab
 bar; internal areas scroll, not the page.
 
-- **Toolbar** above the plan: search with inline unmatched-Section error, an
+- **Toolbar** above the plan: the single search field (placeholder
+  "Filter or find a section") with inline unmatched-Section error, an
   All / Level 1 / Level 2 / Level 3 segmented filter, and the
-  `60 / 103 covered` coverage badge.
+  `60 / 103 covered` coverage badge. Typing filters the Section list live;
+  Enter or "Find" selects the Section and centres it on the plan. There is no
+  second search field in the desktop panel. On mobile the Sections sheet takes
+  over this same field while open, so only one search control is ever present.
 - **Map stage**: the full real geometry from `seat-plan-data.ts`, fitted whole
   at rest with the roof ring, pitch standing area, gate labels and LRT label.
   A legend (Photos / No photos / Selected) sits bottom-left; zoom `+`, `−` and
   reset/fit buttons (44px targets) sit bottom-right. Hover or keyboard focus
   shows a tooltip naming the Section, Level and photo count.
 - **Desktop (`≥1024px`)**: the plan takes the main column; a ~360px contextual
-  panel sits on the right. In list mode it is a searchable Section list grouped
-  by Level with covered/total counts and photo-count badges. In selected mode
+  panel sits on the right. In list mode it is the Section list grouped by Level
+  with covered/total counts and photo-count badges, filtered by the toolbar
+  search. In selected mode
   it shows the Section header (title, Level and photo-count pills), every photo
   for that Section stacked with contributor credit links, a back button to the
   list, and an "Open section" primary button. Selection lives in
