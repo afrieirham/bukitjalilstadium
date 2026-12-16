@@ -1,71 +1,105 @@
+import { useState } from "react";
+
 import { Link } from "react-router";
 
-import { buttonVariants } from "~/components/core/button";
-import { sectionSlug, type Contribution } from "~/lib/contributions";
 import { photoUrl } from "~/lib/site";
-import { cn } from "~/lib/utils";
+import { sectionSlug, type Contribution } from "~/lib/contributions";
 
+import { PhotoCredit, photoAlt } from "./photo-credit";
+
+/**
+ * A Section's photos at the size they deserve: one main frame and a thumbnail
+ * strip of every photo for that Section. Every contribution is shown; nothing
+ * is cropped into a uniform tile grid.
+ */
 export function SectionGallery({
   section,
   photos,
-  className,
 }: {
   section: string;
   photos: Contribution[];
-  className?: string;
 }) {
+  const [chosen, setChosen] = useState(0);
+
   if (photos.length === 0) {
     return <SectionGalleryEmpty section={section} />;
   }
 
+  const activeIndex = Math.min(chosen, photos.length - 1);
+  const photo = photos[activeIndex];
+
   return (
-    <section className={cn("grid gap-4", className)}>
-      {photos.map((photo) => (
-        <figure key={photo.submissionId} className="flex flex-col gap-2">
-          <img
-            src={photoUrl(photo.photo)}
-            alt={photo.caption ?? `View from Section ${section}`}
-            loading="lazy"
-            className="bg-muted aspect-4/3 w-full rounded-lg object-cover"
-          />
-          <figcaption className="text-muted-foreground text-sm">
-            <PhotoCaption photo={photo} />
-          </figcaption>
-        </figure>
-      ))}
-    </section>
+    <div className="detail-card gallery-card">
+      <figure className="gallery">
+        <img
+          className="gallery-main"
+          src={photoUrl(photo.photo)}
+          alt={photoAlt(photo, section)}
+          decoding="async"
+        />
+        <figcaption className="gallery-cap">
+          <PhotoCredit photo={photo} />
+        </figcaption>
+
+        {photos.length > 1 && (
+          <div className="thumb-row">
+            <div
+              className="thumb-strip"
+              role="group"
+              aria-label={`Photos of Section ${section}`}
+            >
+              {photos.map((item, index) => (
+                <button
+                  key={item.submissionId}
+                  type="button"
+                  className="thumb"
+                  aria-label={`Photo ${index + 1} of ${photos.length}`}
+                  aria-current={index === activeIndex ? "true" : undefined}
+                  onClick={() => setChosen(index)}
+                >
+                  <img
+                    src={photoUrl(item.photo)}
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                  />
+                </button>
+              ))}
+            </div>
+            <span className="gallery-count">
+              {activeIndex + 1} / {photos.length}
+            </span>
+          </div>
+        )}
+      </figure>
+    </div>
   );
 }
 
 function SectionGalleryEmpty({ section }: { section: string }) {
   return (
-    <section className="border-border bg-muted/40 flex flex-col items-start gap-3 rounded-lg border p-6">
-      <h2 className="font-medium">No photo for this Section yet</h2>
-      <p className="text-muted-foreground text-sm">
-        Nobody has shared a view from Section {section}. If you have one, it
-        would help the next person decide.
-      </p>
+    <div className="detail-card section-empty">
+      <span className="empty-icon" aria-hidden="true">
+        <svg
+          viewBox="0 0 24 24"
+          width="21"
+          height="21"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.7"
+        >
+          <path d="M4 8.5h3l1.3-2h7.4l1.3 2h3v10H4z" strokeLinejoin="round" />
+          <circle cx="12" cy="13.5" r="3.2" />
+        </svg>
+      </span>
+      <h2>No photos for this section yet</h2>
+      <p>Be the first to add one.</p>
       <Link
         to={`/contribute?section=${sectionSlug(section)}`}
-        className={cn(buttonVariants())}
+        className="btn btn-primary"
       >
         Share a photo
       </Link>
-    </section>
+    </div>
   );
-}
-
-export function PhotoCaption({ photo }: { photo: Contribution }) {
-  const parts = [
-    photo.date,
-    photo.row ? `Row ${photo.row}` : null,
-    photo.seat ? `Seat ${photo.seat}` : null,
-    photo.contributor?.name ?? null,
-  ].filter(Boolean);
-
-  if (photo.caption) parts.unshift(photo.caption);
-
-  if (parts.length === 0) return <span>Shared by a fellow fan</span>;
-
-  return <span>{parts.join(" · ")}</span>;
 }

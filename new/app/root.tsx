@@ -9,6 +9,7 @@ import {
 
 import { Analytics } from "~/components/widget/analytics";
 import { AppShell } from "~/components/core/app-shell";
+import { THEME_INIT_SCRIPT } from "~/lib/theme";
 
 import type { Route } from "./+types/root";
 
@@ -20,14 +21,20 @@ export const links: Route.LinksFunction = () => [];
 
 export function Layout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="en" data-theme="light" suppressHydrationWarning>
       <head>
         <meta charSet="utf-8" />
-        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <meta
+          name="viewport"
+          content="width=device-width, initial-scale=1, viewport-fit=cover"
+        />
+        <script
+          dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }}
+        />
         <Meta />
         <Links />
       </head>
-      <body className="selection:bg-primary/25">
+      <body>
         <AppShell>{children}</AppShell>
         <ScrollRestoration />
         <Scripts />
@@ -58,7 +65,10 @@ export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
   }
 
   return (
-    <main className="mx-auto flex w-full max-w-2xl flex-col items-start gap-4 px-4 py-16">
+    <main
+      id="main"
+      className="mx-auto flex w-full max-w-2xl flex-col items-start gap-4 px-4 py-16"
+    >
       <h1 className="text-3xl font-semibold tracking-tight">{message}</h1>
       <div className="bg-primary h-[3px] w-16" aria-hidden />
       <p className="text-muted-foreground max-w-prose">{details}</p>

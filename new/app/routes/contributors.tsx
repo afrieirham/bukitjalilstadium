@@ -33,7 +33,7 @@ export default function Contributors({ loaderData }: Route.ComponentProps) {
   return (
     <PageContainer className="flex max-w-3xl flex-col gap-6">
       <header className="flex flex-col gap-3">
-        <h1 className="text-2xl font-semibold">Contributors</h1>
+        <h1 className="text-[clamp(20px,3vw,26px)] font-bold tracking-tight">Contributors</h1>
         <p className="text-muted-foreground max-w-prose">
           Every view on this site was shared by a fan. These are the people who
           made it useful.
@@ -45,11 +45,11 @@ export default function Contributors({ loaderData }: Route.ComponentProps) {
           Nobody has been credited yet. Yours could be the first.
         </p>
       ) : (
-        <ul className="divide-border divide-y">
+        <ul className="divide-border bg-card divide-y overflow-hidden rounded-2xl border shadow-xs">
           {loaderData.credits.map((credit) => (
             <li
               key={`${credit.name}:${credit.href ?? ""}`}
-              className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-3"
+              className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-4 py-3"
             >
               {credit.href ? (
                 <a
