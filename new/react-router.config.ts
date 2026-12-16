@@ -11,7 +11,6 @@ export default {
     "/",
     "/404",
     "/contribute",
-    "/contributors",
     ...sections.map((section) => `/${sectionSlug(section.id)}`),
   ],
 } satisfies Config;

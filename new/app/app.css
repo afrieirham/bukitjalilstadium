@@ -881,13 +881,6 @@
   overscroll-behavior: contain;
   padding: 4px 8px 12px;
 }
-.list-foot {
-  flex: none;
-  padding: 8px 14px calc(10px + env(safe-area-inset-bottom, 0px));
-  border-top: 1px solid var(--border);
-  background: var(--surface);
-  text-align: center;
-}
 .text-btn {
   padding: 4px 6px;
   border: 0;
@@ -1602,9 +1595,6 @@
     margin-bottom: 8px;
   }
   .sheet-levels {
-    display: block;
-  }
-  .sheet-levels .segment {
     display: flex;
     width: 100%;
   }
@@ -1614,11 +1604,6 @@
   }
   .list-scroll {
     padding: 4px 6px 10px;
-  }
-  .list-foot {
-    display: flex;
-    justify-content: center;
-    padding: 6px 12px 8px;
   }
   .detail-head {
     padding: 6px 12px 10px;

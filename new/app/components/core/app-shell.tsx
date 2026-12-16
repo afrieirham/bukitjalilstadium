@@ -9,7 +9,6 @@ import { cn } from "~/lib/utils";
 const NAV = [
   { to: "/", label: "Seat map", end: true },
   { to: "/contribute", label: "Contribute", end: false },
-  { to: "/contributors", label: "Contributors", end: false },
 ];
 
 function ThemeToggle() {
@@ -108,7 +107,10 @@ export function PageContainer({
   return (
     <main
       id="main"
-      className={cn("mx-auto w-full max-w-[1400px] px-4 py-6 md:py-8", className)}
+      className={cn(
+        "mx-auto w-full max-w-[1400px] px-4 py-6 md:py-8",
+        className,
+      )}
     >
       {children}
     </main>
