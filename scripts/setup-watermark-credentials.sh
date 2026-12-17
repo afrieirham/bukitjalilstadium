@@ -183,202 +183,141 @@ finish() {
 # STAGES: author this section. One stage() per step the human takes.
 # Replace the example below. Set TOTAL_STAGES to match the stages you write.
 # ──────────────────────────────────────────────────────────────────────────
-
 APP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 ENV_FILE="$APP_DIR/.dev.vars"
+REPO="afrieirham/bukitjalilstadium"
 
 # If anything unexpected fails, name the line instead of exiting quietly.
 trap 'printf "\n  ✗ failed at line %s: %s\n" "$LINENO" "$BASH_COMMAND" >&2' ERR
 
-TOTAL_STAGES=8
+TOTAL_STAGES=6
 
-banner "Contribution credentials"
+banner "Watermark credentials"
 
-say "This wires up everything the /contribute form needs: a bot challenge, a"
-say "place to put photos, a counter for the rate limit, and permission to open"
-say "a pull request for review."
+say "The watermark runs as a GitHub Action when a Contribution merges. It needs"
+say "five repository secrets for an R2 token, and a GitHub credential that is"
+say "allowed to edit workflow files. This wizard gathers both."
 say ""
-note "This project is configured by new/wrangler.jsonc. Cloudflare therefore"
-note "treats that file as the source of truth: bindings and plain variables are"
-note "set there in the repo, and only Secrets can be set in the dashboard."
+note "It writes the values to .dev.vars (git-ignored) and sets them as"
+note "repository secrets, so re-running it is safe."
 pause "Ready to start?"
 
 # ── 1 ─────────────────────────────────────────────────────────────────────
-stage "Turnstile: create the widget"
-say "Turnstile is the bot challenge on the form. It is free."
-open_url "https://dash.cloudflare.com/?to=/:account/turnstile"
-step "Choose 'Add widget', name it something like 'Bukit Jalil Stadium contribute'."
-step "Add these hostnames, or the widget will refuse to run:"
-note "    bukitjalilstadium-1ms.pages.dev   (the project's own domain)"
-note "    bukitjalilstadium.com             (the custom domain, once cut over)"
-step "Save, then copy the Site Key (public) and the Secret Key (private)."
+stage "GitHub CLI: allow workflow changes"
+say "Pushing .github/workflows/watermark.yml needs the 'workflow' scope, which"
+say "this token does not have yet. This opens a browser to grant it."
 say ""
-ask TURNSTILE_SITE_KEY "Paste the Site Key:"
-write_env TURNSTILE_SITE_KEY "$TURNSTILE_SITE_KEY"
-ask_secret TURNSTILE_SECRET "Paste the Secret Key:"
-write_env TURNSTILE_SECRET "$TURNSTILE_SECRET"
+step "Running: gh auth refresh -h github.com -s workflow"
+if command -v gh >/dev/null 2>&1; then
+  if gh auth refresh -h github.com -s workflow; then
+    note "  ✓ the 'workflow' scope is granted"
+  else
+    warn "could not refresh; run it yourself: gh auth refresh -h github.com -s workflow"
+    SKIPPED+=("grant the 'workflow' scope to gh")
+  fi
+else
+  warn "gh is not installed; install it, then run: gh auth refresh -h github.com -s workflow"
+  SKIPPED+=("install gh and grant it the 'workflow' scope")
+fi
+pause
 
 # ── 2 ─────────────────────────────────────────────────────────────────────
-stage "R2: find the photos bucket"
-say "Photos stay in the bucket you already serve from storage.bukitjalilstadium.com."
+stage "Cloudflare: the account and the buckets"
+say "The Action talks to R2 through its S3 API, so it needs the account ID and"
+say "the bucket names."
 open_url "https://dash.cloudflare.com/?to=/:account/r2"
-step "Find the bucket behind that custom domain and copy its name."
+step "Copy the Account ID, shown on the right of the R2 overview."
+ask R2_ACCOUNT_ID "Paste the Account ID:"
+write_env R2_ACCOUNT_ID "$R2_ACCOUNT_ID"
+step "Find the bucket behind storage.bukitjalilstadium.com and copy its name."
 note "  If several look plausible, open each bucket's Settings and check which one"
 note "  has the custom domain storage.bukitjalilstadium.com attached."
-ask R2_BUCKET "Paste the bucket name:"
+ask R2_BUCKET "Paste the photos bucket name:"
 write_env R2_BUCKET "$R2_BUCKET"
+say ""
+say "Now a second bucket for the pristine originals. R2 has no object versioning,"
+say "so this is where the unwatermarked master is kept before it is overwritten."
+step "Choose 'Create bucket' and name it, e.g. bukitjalilstadium-originals."
+note "  Leave it private: do NOT attach a custom domain or enable public access."
+ask R2_ORIGINALS_BUCKET "Paste the originals bucket name:"
+write_env R2_ORIGINALS_BUCKET "$R2_ORIGINALS_BUCKET"
 
 # ── 3 ─────────────────────────────────────────────────────────────────────
-stage "KV: create the rate-limit namespace"
-say "A small counter per visitor per hour. Also free."
-open_url "https://dash.cloudflare.com/?to=/:account/workers/kv/namespaces"
-step "Create an instance named bukitjalilstadium-rate-limit (any name will do)."
-step "Open it and copy the ID."
-ask RATE_LIMIT_ID "Paste the namespace ID:"
-write_env RATE_LIMIT_ID "$RATE_LIMIT_ID"
+stage "Cloudflare: an R2 API token"
+say "This token can read and write objects in the two buckets, and nothing else."
+open_url "https://dash.cloudflare.com/?to=/:account/r2/api-tokens"
+step "Choose 'Create API token'."
+step "Name it something like 'bukitjalilstadium watermark'."
+step "Permissions: 'Object Read & Write'."
+step "Scope it to the photos bucket and the originals bucket from Stage 2."
+note "  (Choose all buckets if the picker is fiddly; both must be covered.)"
+step "Create it, then copy the Access Key ID and the Secret Access Key."
+warn "The Secret Access Key is shown once. Copy it before you close the page."
+say ""
+ask R2_ACCESS_KEY_ID "Paste the Access Key ID:"
+write_env R2_ACCESS_KEY_ID "$R2_ACCESS_KEY_ID"
+ask_secret R2_SECRET_ACCESS_KEY "Paste the Secret Access Key:"
+write_env R2_SECRET_ACCESS_KEY "$R2_SECRET_ACCESS_KEY"
 
 # ── 4 ─────────────────────────────────────────────────────────────────────
-stage "GitHub: a token that can open pull requests"
-say "A fine-grained token, limited to this one repository, so the site can file a"
-say "Contribution for review and nothing else."
-open_url "https://github.com/settings/personal-access-tokens/new"
-step "Token name: anything, e.g. 'bukitjalilstadium contribute'."
-step "Expiration: pick something you will remember to renew."
-step "Repository access: 'Only select repositories' -> afrieirham/bukitjalilstadium."
-step "Permissions: Contents -> Read and write; Pull requests -> Read and write."
-note "  Metadata read is added automatically and is required."
-step "Generate the token and copy it."
-ask_secret GITHUB_TOKEN "Paste the token:"
-write_env GITHUB_TOKEN "$GITHUB_TOKEN"
+stage "GitHub: the five repository secrets"
+say "These are exactly the secrets .github/workflows/watermark.yml reads."
+set_secret R2_ACCOUNT_ID "$R2_ACCOUNT_ID"
+set_secret R2_ACCESS_KEY_ID "$R2_ACCESS_KEY_ID"
+set_secret R2_SECRET_ACCESS_KEY "$R2_SECRET_ACCESS_KEY"
+set_secret R2_BUCKET "$R2_BUCKET"
+set_secret R2_ORIGINALS_BUCKET "$R2_ORIGINALS_BUCKET"
+say ""
+note "They are also in $ENV_FILE, so the tool can be run by hand for a test."
 
 # ── 5 ─────────────────────────────────────────────────────────────────────
-stage "Pages: the two secrets"
-say "Secrets are the only thing the dashboard can still manage on this project,"
-say "because wrangler.jsonc owns everything else."
-open_url "https://dash.cloudflare.com/674dbb32223211880bd2173cddf921a7/pages/view/bukitjalilstadium"
-step "Open Settings, then Variables and Secrets."
-step "Add a Secret named TURNSTILE_SECRET, for both Production and Preview."
-note "    value: the Secret Key from Stage 1 (also saved in new/.dev.vars)"
-step "Add a Secret named GITHUB_TOKEN, for both environments."
-note "    value: the token from Stage 4 (also saved in new/.dev.vars)"
-warn "Do not try to add BUCKET, RATE_LIMIT or a site key here: this project's"
-warn "bindings and plain variables come from the repository instead."
-pause "Press Enter once both secrets are saved."
+stage "Publish the Action"
+say "The Action only runs once .github/workflows/watermark.yml is on GitHub."
+BRANCH="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
+if [[ -z "$BRANCH" || "$BRANCH" == "HEAD" ]]; then
+  warn "not on a branch in a git checkout, so nothing was pushed."
+  SKIPPED+=("push the branch that carries .github/workflows/watermark.yml")
+else
+  if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null 2>&1 \
+    && [[ -z "$(git log "origin/$BRANCH..$BRANCH" --oneline 2>/dev/null)" ]]; then
+    note "  $BRANCH is already up to date on origin"
+  elif confirm "Push $BRANCH to origin now?"; then
+    if git push -u origin "$BRANCH"; then
+      note "  ✓ pushed $BRANCH"
+    else
+      warn "push failed; if it mentions the 'workflow' scope, redo Stage 1."
+      SKIPPED+=("push $BRANCH")
+    fi
+  else
+    SKIPPED+=("push $BRANCH")
+  fi
+
+  if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
+    EXISTING_PR="$(gh pr list --repo "$REPO" --head "$BRANCH" --state open --json url --jq '.[0].url' 2>/dev/null || true)"
+    if [[ -n "$EXISTING_PR" ]]; then
+      note "  pull request already open: $EXISTING_PR"
+    elif confirm "Open a pull request for $BRANCH?"; then
+      if gh pr create --repo "$REPO" --base main --head "$BRANCH" \
+        --title "feat: watermark new Contribution photos at publish" \
+        --body "Publish-time watermarking for new Contribution photos. See docs/adr/0005-watermark-at-publish.md."; then
+        note "  ✓ opened the pull request"
+      else
+        warn "could not open the pull request; open one from the compare page."
+        SKIPPED+=("open the pull request")
+      fi
+    fi
+  fi
+fi
 
 # ── 6 ─────────────────────────────────────────────────────────────────────
-stage "Repository: the bindings and the site key"
-say "Writing the bucket, the namespace and the site key into new/wrangler.jsonc."
-say "None of these are secret, and keeping them in git is what makes the"
-say "configuration reviewable."
-
-say "Patching $APP_DIR/wrangler.jsonc"
-
-patch_wrangler_config() {
-  node - "$APP_DIR/wrangler.jsonc" "$TURNSTILE_SITE_KEY" "$R2_BUCKET" "$RATE_LIMIT_ID" <<'NODE'
-const { readFileSync, writeFileSync } = require("node:fs");
-
-const [file, siteKey, bucket, kvId] = process.argv.slice(2);
-let text = readFileSync(file, "utf8");
-
-const keyPattern = /("TURNSTILE_SITE_KEY":\s*)"[^"]*"/;
-if (!keyPattern.test(text)) throw new Error("TURNSTILE_SITE_KEY is missing from wrangler.jsonc");
-text = text.replace(keyPattern, `$1${JSON.stringify(siteKey)}`);
-
-// Drop any binding lines from a previous run, then insert fresh ones after
-// compatibility_date, which is where the comma already is.
-const lines = text
-  .split("\n")
-  .filter((line) => {
-    const bare = line.replace(/^\s*\/\/\s*/, "").trim();
-    return !bare.startsWith('"r2_buckets"') && !bare.startsWith('"kv_namespaces"');
-  });
-
-const anchor = lines.findIndex((line) => line.includes('"compatibility_date"'));
-if (anchor === -1) throw new Error("compatibility_date is missing from wrangler.jsonc");
-if (!lines[anchor].trimEnd().endsWith(",")) throw new Error("compatibility_date needs a trailing comma");
-
-lines.splice(
-  anchor + 1,
-  0,
-  `  "r2_buckets": [{ "binding": "BUCKET", "bucket_name": ${JSON.stringify(bucket)} }],`,
-  `  "kv_namespaces": [{ "binding": "RATE_LIMIT", "id": ${JSON.stringify(kvId)} }],`,
-);
-text = lines.join("\n");
-
-// The file is JSON with // comments, so strip those and prove it still parses.
-const parsed = JSON.parse(text.replace(/^\s*\/\/.*$/gm, ""));
-if (parsed.vars.TURNSTILE_SITE_KEY !== siteKey) throw new Error("site key did not land");
-if (parsed.r2_buckets[0].bucket_name !== bucket) throw new Error("bucket did not land");
-if (parsed.kv_namespaces[0].id !== kvId) throw new Error("namespace id did not land");
-
-writeFileSync(file, text);
-console.log("  validated new/wrangler.jsonc");
-NODE
-}
-
-show_bindings_snippet() {
-  say "Add these to new/wrangler.jsonc, just after compatibility_date:"
-  note "  \"r2_buckets\": [{ \"binding\": \"BUCKET\", \"bucket_name\": \"$R2_BUCKET\" }],"
-  note "  \"kv_namespaces\": [{ \"binding\": \"RATE_LIMIT\", \"id\": \"$RATE_LIMIT_ID\" }],"
-  say "and set this value in the same file:"
-  note "  \"TURNSTILE_SITE_KEY\": \"$TURNSTILE_SITE_KEY\""
-}
-
-if [[ ! -f "$APP_DIR/wrangler.jsonc" ]]; then
-  warn "new/wrangler.jsonc is missing, so it was left alone."
-  show_bindings_snippet
-  SKIPPED+=("write the bindings into new/wrangler.jsonc")
-elif ! command -v node >/dev/null 2>&1; then
-  warn "node is not on PATH, so new/wrangler.jsonc was left alone."
-  show_bindings_snippet
-  SKIPPED+=("write the bindings into new/wrangler.jsonc")
-elif patch_wrangler_config; then
-  note "  wrote new/wrangler.jsonc"
-else
-  warn "could not edit new/wrangler.jsonc automatically."
-  show_bindings_snippet
-  SKIPPED+=("write the bindings into new/wrangler.jsonc")
-fi
-
-say ""
-step "Commit and push, so Pages picks the configuration up:"
-note "    git add new/wrangler.jsonc"
-note "    git commit -m 'chore: connect the contribute bindings'"
-note "    git push"
-warn "Until this is pushed, the deployed site still has no bucket or counter."
-
-# ── 7 ─────────────────────────────────────────────────────────────────────
-stage "Local development file"
-say "Writing the same values plus the secrets to new/.dev.vars, which wrangler"
-say "reads for local development. It is git-ignored."
-write_env TURNSTILE_SECRET "$TURNSTILE_SECRET"
-write_env TURNSTILE_SITE_KEY "$TURNSTILE_SITE_KEY"
-write_env GITHUB_TOKEN "$GITHUB_TOKEN"
-write_env R2_BUCKET "$R2_BUCKET"
-write_env RATE_LIMIT_ID "$RATE_LIMIT_ID"
-if grep -qE '^\.dev\.vars$' "$APP_DIR/.gitignore" 2>/dev/null; then
-  note "  .dev.vars is already ignored by git."
-else
-  warn "add .dev.vars to new/.gitignore before committing anything"
-  SKIPPED+=("add .dev.vars to new/.gitignore")
-fi
-
-# ── 8 ─────────────────────────────────────────────────────────────────────
 stage "Verify"
-say "Wait for the deployment that your push triggered, then check three things."
+say "After the next Contribution merges, the Action runs. Watch it with:"
+note "  gh run list --repo $REPO --workflow watermark.yml --limit 5"
+note "  gh run watch --repo $REPO"
 say ""
-step "1. The public site key is being served:"
-note "    curl -sS https://bukitjalilstadium-1ms.pages.dev/api/config"
-note "    expect {\"turnstileSiteKey\":\"<your site key>\"}"
+say "Confirm the secrets landed:"
+note "  gh secret list --repo $REPO"
 say ""
-step "2. A submission is refused for the right reason:"
-note "    curl -sS -X POST https://bukitjalilstadium-1ms.pages.dev/api/photos \\"
-note "      -F photo=@some.jpg -F turnstileToken=nonsense -w ' %{http_code}\\n'"
-note "    expect 403 'could not confirm you are human'."
-note "    A 503 means a secret or binding is still missing."
-say ""
-step "3. Submit a real Contribution from the site and confirm the pull request"
-step "   appears. Close that test pull request instead of merging it."
-open_url "https://bukitjalilstadium-1ms.pages.dev/contribute"
+warn "Only new photos are watermarked. The legacy seats/* photos are left as they are."
 
 finish

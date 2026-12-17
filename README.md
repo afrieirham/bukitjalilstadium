@@ -54,8 +54,9 @@ The build prerenders every route, then flattens each route directory to its
 sibling `.html` file so that `/201A-B` stays the canonical slashless URL.
 Deploy the `build/client` directory.
 
-On Cloudflare Pages, set the root directory to this app, the build command to
-`npm ci && npm run build`, and the build output directory to `build/client`.
+On Cloudflare Pages, leave the root directory at the repository root (empty or
+`/`), set the build command to `npm ci && npm run build`, and the build output
+directory to `build/client`.
 Merging a Contribution pull request triggers a rebuild.
 
 ## Moderating Contributions

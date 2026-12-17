@@ -55,7 +55,7 @@ each one accountable and attributed.
   rejects those photos; closing the pull request rejects all of it.
 - Moderation is done by the site's owner, by hand. That is the standing cost of
   running the product.
-- The predecessor is the `legacy/` Next.js app, whose URLs the current site must
+- The predecessor is a retired Next.js app; its URLs the current site must
   keep serving.
 
 ## Capabilities and Constraints
@@ -92,12 +92,9 @@ each one accountable and attributed.
 
 ## Evidence on Hand
 
-- `new/data/contributions/` — roughly a hundred real Contributions migrated from
+- `data/contributions/` — roughly a hundred real Contributions migrated from
   the legacy site, one JSON record per photo, with photo binaries in R2.
-- `legacy/` — the working Next.js predecessor, including its seat map and the
-  original section list, as the record of what the current app replaces.
-- `new/public/logo.png` and `new/public/og.png` — the existing logo and social
-  card.
+- `public/logo.png` and `public/og.png` — the existing logo and social card.
 - Live domain `bukitjalilstadium.com`, indexed by search, with a sitemap,
   robots, and self-hosted Umami analytics reporting production only.
 - The seat-plan SVG export in `seat-plan-data.ts` is the authoritative geometry

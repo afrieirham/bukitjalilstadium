@@ -183,141 +183,124 @@ finish() {
 # STAGES: author this section. One stage() per step the human takes.
 # Replace the example below. Set TOTAL_STAGES to match the stages you write.
 # ──────────────────────────────────────────────────────────────────────────
-APP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-ENV_FILE="$APP_DIR/.dev.vars"
-REPO="afrieirham/bukitjalilstadium"
 
-# If anything unexpected fails, name the line instead of exiting quietly.
-trap 'printf "\n  ✗ failed at line %s: %s\n" "$LINENO" "$BASH_COMMAND" >&2' ERR
+APP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+SITE="https://bukitjalilstadium.com"
+PROJECT_URL="https://dash.cloudflare.com/674dbb32223211880bd2173cddf921a7/pages/view/bukitjalilstadium"
 
 TOTAL_STAGES=6
+FAILED=()
 
-banner "Watermark credentials"
+banner "Cut over to bukitjalilstadium.com"
 
-say "The watermark runs as a GitHub Action when a Contribution merges. It needs"
-say "five repository secrets for an R2 token, and a GitHub credential that is"
-say "allowed to edit workflow files. This wizard gathers both."
+say "The new site is live at bukitjalilstadium-1ms.pages.dev. This moves the"
+say "real domain onto it, points www at the apex, and checks the result."
 say ""
-note "It writes the values to new/.dev.vars (git-ignored) and sets them as"
-note "repository secrets, so re-running it is safe."
+note "The old site keeps running until you detach the domain in Stage 2, and the"
+note "old project is left untouched afterwards, so rollback is re-attaching the"
+note "domain to it."
+
+# check runs one request and reports whether it returned what was expected.
+check() {
+  local label="$1" expected="$2" url="$3" actual
+  actual=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 20 "$url" 2>/dev/null || echo "000")
+  if [[ "$actual" == "$expected" ]]; then
+    printf '  %s✓%s %-42s %s\n' "$GREEN" "$RESET" "$label" "$actual"
+  else
+    printf '  %s✗%s %-42s expected %s, got %s\n' "$RED" "$RESET" "$label" "$expected" "$actual"
+    FAILED+=("$label (expected $expected, got $actual)")
+  fi
+}
+
+# check_body looks for a string the new site renders and the old one did not.
+check_body() {
+  local label="$1" needle="$2" url="$3"
+  if curl -sS --max-time 20 "$url" 2>/dev/null | grep -qF "$needle"; then
+    printf '  %s✓%s %-42s found\n' "$GREEN" "$RESET" "$label"
+  else
+    printf '  %s✗%s %-42s not found\n' "$RED" "$RESET" "$label"
+    FAILED+=("$label (marker not found)")
+  fi
+}
+
 pause "Ready to start?"
 
 # ── 1 ─────────────────────────────────────────────────────────────────────
-stage "GitHub CLI: allow workflow changes"
-say "Pushing .github/workflows/watermark.yml needs the 'workflow' scope, which"
-say "this token does not have yet. This opens a browser to grant it."
+stage "Find the project serving the live domain"
+say "A domain can only be attached to one Pages project, so the old one has to"
+say "give it up first. Find which project that is."
+open_url "https://dash.cloudflare.com/674dbb32223211880bd2173cddf921a7/pages/view"
+step "Look for the project whose Custom domains include bukitjalilstadium.com."
+note "  It is the one currently serving the old site. It is NOT"
+note "  'bukitjalilstadium', which is the new project."
 say ""
-step "Running: gh auth refresh -h github.com -s workflow"
-if command -v gh >/dev/null 2>&1; then
-  if gh auth refresh -h github.com -s workflow; then
-    note "  ✓ the 'workflow' scope is granted"
-  else
-    warn "could not refresh; run it yourself: gh auth refresh -h github.com -s workflow"
-    SKIPPED+=("grant the 'workflow' scope to gh")
-  fi
-else
-  warn "gh is not installed; install it, then run: gh auth refresh -h github.com -s workflow"
-  SKIPPED+=("install gh and grant it the 'workflow' scope")
-fi
-pause
+ask LEGACY_PROJECT "Type that project's name (for the rollback note):"
 
 # ── 2 ─────────────────────────────────────────────────────────────────────
-stage "Cloudflare: the account and the buckets"
-say "The Action talks to R2 through its S3 API, so it needs the account ID and"
-say "the bucket names."
-open_url "https://dash.cloudflare.com/?to=/:account/r2"
-step "Copy the Account ID, shown on the right of the R2 overview."
-ask R2_ACCOUNT_ID "Paste the Account ID:"
-write_env R2_ACCOUNT_ID "$R2_ACCOUNT_ID"
-step "Find the bucket behind storage.bukitjalilstadium.com and copy its name."
-note "  If several look plausible, open each bucket's Settings and check which one"
-note "  has the custom domain storage.bukitjalilstadium.com attached."
-ask R2_BUCKET "Paste the photos bucket name:"
-write_env R2_BUCKET "$R2_BUCKET"
+stage "Move the apex domain"
+warn "This is the step that takes the old site off the air. Do the two halves"
+warn "back to back: Cloudflare keeps the DNS record, so the gap is seconds."
 say ""
-say "Now a second bucket for the pristine originals. R2 has no object versioning,"
-say "so this is where the unwatermarked master is kept before it is overwritten."
-step "Choose 'Create bucket' and name it, e.g. bukitjalilstadium-originals."
-note "  Leave it private: do NOT attach a custom domain or enable public access."
-ask R2_ORIGINALS_BUCKET "Paste the originals bucket name:"
-write_env R2_ORIGINALS_BUCKET "$R2_ORIGINALS_BUCKET"
+step "On the OLD project: Settings -> Custom domains -> remove bukitjalilstadium.com."
+say ""
+step "On the NEW project (bukitjalilstadium): Settings -> Custom domains ->"
+step "  Add -> Custom domain -> bukitjalilstadium.com."
+note "  Accept the DNS record it offers to create if asked."
+pause "Press Enter once the new project lists the domain as active."
 
 # ── 3 ─────────────────────────────────────────────────────────────────────
-stage "Cloudflare: an R2 API token"
-say "This token can read and write objects in the two buckets, and nothing else."
-open_url "https://dash.cloudflare.com/?to=/:account/r2/api-tokens"
-step "Choose 'Create API token'."
-step "Name it something like 'bukitjalilstadium watermark'."
-step "Permissions: 'Object Read & Write'."
-step "Scope it to the photos bucket and the originals bucket from Stage 2."
-note "  (Choose all buckets if the picker is fiddly; both must be covered.)"
-step "Create it, then copy the Access Key ID and the Secret Access Key."
-warn "The Secret Access Key is shown once. Copy it before you close the page."
+stage "Redirect www to the apex"
+say "The apex is canonical, so www has to redirect to it. A Pages _redirects"
+say "file cannot redirect across hosts, so this belongs in a zone rule."
+open_url "https://dash.cloudflare.com/674dbb32223211880bd2173cddf921a7/bukitjalilstadium.com/rules/redirect-rules"
+step "Create a Redirect Rule:"
+note "    When incoming requests match:  Hostname equals www.bukitjalilstadium.com"
+note "    Then redirect to:              https://bukitjalilstadium.com"
+note "    with:                          Dynamic -> concat(\"https://bukitjalilstadium.com\", http.request.uri.path)"
+note "    Status code:                   301"
+note "    Preserve query string:         ON  (otherwise a www link carrying"
+note "                                       ?section=... loses the Section)"
+step "Save and deploy."
 say ""
-ask R2_ACCESS_KEY_ID "Paste the Access Key ID:"
-write_env R2_ACCESS_KEY_ID "$R2_ACCESS_KEY_ID"
-ask_secret R2_SECRET_ACCESS_KEY "Paste the Secret Access Key:"
-write_env R2_SECRET_ACCESS_KEY "$R2_SECRET_ACCESS_KEY"
+warn "For the rule to fire, www must be proxied through Cloudflare. If"
+warn "www.bukitjalilstadium.com does not resolve, add a proxied record for it"
+warn "under DNS first."
 
 # ── 4 ─────────────────────────────────────────────────────────────────────
-stage "GitHub: the five repository secrets"
-say "These are exactly the secrets .github/workflows/watermark.yml reads."
-set_secret R2_ACCOUNT_ID "$R2_ACCOUNT_ID"
-set_secret R2_ACCESS_KEY_ID "$R2_ACCESS_KEY_ID"
-set_secret R2_SECRET_ACCESS_KEY "$R2_SECRET_ACCESS_KEY"
-set_secret R2_BUCKET "$R2_BUCKET"
-set_secret R2_ORIGINALS_BUCKET "$R2_ORIGINALS_BUCKET"
-say ""
-note "They are also in $ENV_FILE, so the tool can be run by hand for a test."
+stage "Enable Cloudflare Web Analytics"
+say "The self-hosted Umami tracker is already in the code. This is the second"
+say "tracker, and it needs no code: Cloudflare injects its beacon, and only for"
+say "the production domain, so previews stay out of it."
+open_url "$PROJECT_URL"
+step "Open the project, find Web Analytics, and enable it for this project."
+pause "Press Enter once it is on."
 
 # ── 5 ─────────────────────────────────────────────────────────────────────
-stage "Publish the Action"
-say "The Action only runs once .github/workflows/watermark.yml is on GitHub."
-BRANCH="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
-if [[ -z "$BRANCH" || "$BRANCH" == "HEAD" ]]; then
-  warn "not on a branch in a git checkout, so nothing was pushed."
-  SKIPPED+=("push the branch that carries .github/workflows/watermark.yml")
-else
-  if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null 2>&1 \
-    && [[ -z "$(git log "origin/$BRANCH..$BRANCH" --oneline 2>/dev/null)" ]]; then
-    note "  $BRANCH is already up to date on origin"
-  elif confirm "Push $BRANCH to origin now?"; then
-    if git push -u origin "$BRANCH"; then
-      note "  ✓ pushed $BRANCH"
-    else
-      warn "push failed; if it mentions the 'workflow' scope, redo Stage 1."
-      SKIPPED+=("push $BRANCH")
-    fi
-  else
-    SKIPPED+=("push $BRANCH")
-  fi
-
-  if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
-    EXISTING_PR="$(gh pr list --repo "$REPO" --head "$BRANCH" --state open --json url --jq '.[0].url' 2>/dev/null || true)"
-    if [[ -n "$EXISTING_PR" ]]; then
-      note "  pull request already open: $EXISTING_PR"
-    elif confirm "Open a pull request for $BRANCH?"; then
-      if gh pr create --repo "$REPO" --base main --head "$BRANCH" \
-        --title "feat: watermark new Contribution photos at publish" \
-        --body "Publish-time watermarking for new Contribution photos. See docs/adr/0005-watermark-at-publish.md."; then
-        note "  ✓ opened the pull request"
-      else
-        warn "could not open the pull request; open one from the compare page."
-        SKIPPED+=("open the pull request")
-      fi
-    fi
-  fi
-fi
+stage "Verify the live domain"
+say "Checking the things that would be wrong if the cutover half-worked."
+say ""
+check "apex serves the site"                "200" "$SITE/"
+check_body "apex is the new site" "Stadium Bukit Jalil (TM Stadium Nasional) Seating View" "$SITE/"
+check "a Section page, no redirect"        "200" "$SITE/101"
+check "a Section page with a slash"        "308" "$SITE/101/"
+check "the 404 page"                       "404" "$SITE/does-not-exist"
+check "the contribute form"                "200" "$SITE/contribute"
+check "the sitemap"                        "200" "$SITE/sitemap.xml"
+check "robots"                             "200" "$SITE/robots.txt"
+check "www redirects to the apex"          "301" "https://www.bukitjalilstadium.com/"
+say ""
+step "Also open the site in a browser and click a Section, then a photo, and"
+step "confirm the console has no errors:"
+open_url "$SITE"
 
 # ── 6 ─────────────────────────────────────────────────────────────────────
-stage "Verify"
-say "After the next Contribution merges, the Action runs. Watch it with:"
-note "  gh run list --repo $REPO --workflow watermark.yml --limit 5"
-note "  gh run watch --repo $REPO"
+stage "Rollback"
+say "Nothing was deleted, so rollback is one step:"
+step "Re-attach bukitjalilstadium.com to $LEGACY_PROJECT, and remove it from the new project."
+note "  The old project still holds its last deployment, and the new project"
+note "  keeps its pages.dev URL either way."
 say ""
-say "Confirm the secrets landed:"
-note "  gh secret list --repo $REPO"
-say ""
-warn "Only new photos are watermarked. The legacy seats/* photos are left as they are."
+note "The legacy directory has been removed from the repository."
+pause "Press Enter to finish."
 
 finish

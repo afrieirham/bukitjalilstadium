@@ -185,123 +185,200 @@ finish() {
 # ──────────────────────────────────────────────────────────────────────────
 
 APP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-SITE="https://bukitjalilstadium.com"
-PROJECT_URL="https://dash.cloudflare.com/674dbb32223211880bd2173cddf921a7/pages/view/bukitjalilstadium"
+ENV_FILE="$APP_DIR/.dev.vars"
 
-TOTAL_STAGES=6
-FAILED=()
+# If anything unexpected fails, name the line instead of exiting quietly.
+trap 'printf "\n  ✗ failed at line %s: %s\n" "$LINENO" "$BASH_COMMAND" >&2' ERR
 
-banner "Cut over to bukitjalilstadium.com"
+TOTAL_STAGES=8
 
-say "The new site is live at bukitjalilstadium-1ms.pages.dev. This moves the"
-say "real domain onto it, points www at the apex, and checks the result."
+banner "Contribution credentials"
+
+say "This wires up everything the /contribute form needs: a bot challenge, a"
+say "place to put photos, a counter for the rate limit, and permission to open"
+say "a pull request for review."
 say ""
-note "The old site keeps running until you detach the domain in Stage 2, and the"
-note "old project is left untouched afterwards, so rollback is re-attaching the"
-note "domain to it."
-
-# check runs one request and reports whether it returned what was expected.
-check() {
-  local label="$1" expected="$2" url="$3" actual
-  actual=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 20 "$url" 2>/dev/null || echo "000")
-  if [[ "$actual" == "$expected" ]]; then
-    printf '  %s✓%s %-42s %s\n' "$GREEN" "$RESET" "$label" "$actual"
-  else
-    printf '  %s✗%s %-42s expected %s, got %s\n' "$RED" "$RESET" "$label" "$expected" "$actual"
-    FAILED+=("$label (expected $expected, got $actual)")
-  fi
-}
-
-# check_body looks for a string the new site renders and the old one did not.
-check_body() {
-  local label="$1" needle="$2" url="$3"
-  if curl -sS --max-time 20 "$url" 2>/dev/null | grep -qF "$needle"; then
-    printf '  %s✓%s %-42s found\n' "$GREEN" "$RESET" "$label"
-  else
-    printf '  %s✗%s %-42s not found\n' "$RED" "$RESET" "$label"
-    FAILED+=("$label (marker not found)")
-  fi
-}
-
+note "This project is configured by wrangler.jsonc. Cloudflare therefore"
+note "treats that file as the source of truth: bindings and plain variables are"
+note "set there in the repo, and only Secrets can be set in the dashboard."
 pause "Ready to start?"
 
 # ── 1 ─────────────────────────────────────────────────────────────────────
-stage "Find the project serving the live domain"
-say "A domain can only be attached to one Pages project, so the old one has to"
-say "give it up first. Find which project that is."
-open_url "https://dash.cloudflare.com/674dbb32223211880bd2173cddf921a7/pages/view"
-step "Look for the project whose Custom domains include bukitjalilstadium.com."
-note "  It is the one currently serving the old site. It is NOT"
-note "  'bukitjalilstadium', which is the new project."
+stage "Turnstile: create the widget"
+say "Turnstile is the bot challenge on the form. It is free."
+open_url "https://dash.cloudflare.com/?to=/:account/turnstile"
+step "Choose 'Add widget', name it something like 'Bukit Jalil Stadium contribute'."
+step "Add these hostnames, or the widget will refuse to run:"
+note "    bukitjalilstadium-1ms.pages.dev   (the project's own domain)"
+note "    bukitjalilstadium.com             (the custom domain, once cut over)"
+step "Save, then copy the Site Key (public) and the Secret Key (private)."
 say ""
-ask LEGACY_PROJECT "Type that project's name (for the rollback note):"
+ask TURNSTILE_SITE_KEY "Paste the Site Key:"
+write_env TURNSTILE_SITE_KEY "$TURNSTILE_SITE_KEY"
+ask_secret TURNSTILE_SECRET "Paste the Secret Key:"
+write_env TURNSTILE_SECRET "$TURNSTILE_SECRET"
 
 # ── 2 ─────────────────────────────────────────────────────────────────────
-stage "Move the apex domain"
-warn "This is the step that takes the old site off the air. Do the two halves"
-warn "back to back: Cloudflare keeps the DNS record, so the gap is seconds."
-say ""
-step "On the OLD project: Settings -> Custom domains -> remove bukitjalilstadium.com."
-say ""
-step "On the NEW project (bukitjalilstadium): Settings -> Custom domains ->"
-step "  Add -> Custom domain -> bukitjalilstadium.com."
-note "  Accept the DNS record it offers to create if asked."
-pause "Press Enter once the new project lists the domain as active."
+stage "R2: find the photos bucket"
+say "Photos stay in the bucket you already serve from storage.bukitjalilstadium.com."
+open_url "https://dash.cloudflare.com/?to=/:account/r2"
+step "Find the bucket behind that custom domain and copy its name."
+note "  If several look plausible, open each bucket's Settings and check which one"
+note "  has the custom domain storage.bukitjalilstadium.com attached."
+ask R2_BUCKET "Paste the bucket name:"
+write_env R2_BUCKET "$R2_BUCKET"
 
 # ── 3 ─────────────────────────────────────────────────────────────────────
-stage "Redirect www to the apex"
-say "The apex is canonical, so www has to redirect to it. A Pages _redirects"
-say "file cannot redirect across hosts, so this belongs in a zone rule."
-open_url "https://dash.cloudflare.com/674dbb32223211880bd2173cddf921a7/bukitjalilstadium.com/rules/redirect-rules"
-step "Create a Redirect Rule:"
-note "    When incoming requests match:  Hostname equals www.bukitjalilstadium.com"
-note "    Then redirect to:              https://bukitjalilstadium.com"
-note "    with:                          Dynamic -> concat(\"https://bukitjalilstadium.com\", http.request.uri.path)"
-note "    Status code:                   301"
-note "    Preserve query string:         ON  (otherwise a www link carrying"
-note "                                       ?section=... loses the Section)"
-step "Save and deploy."
-say ""
-warn "For the rule to fire, www must be proxied through Cloudflare. If"
-warn "www.bukitjalilstadium.com does not resolve, add a proxied record for it"
-warn "under DNS first."
+stage "KV: create the rate-limit namespace"
+say "A small counter per visitor per hour. Also free."
+open_url "https://dash.cloudflare.com/?to=/:account/workers/kv/namespaces"
+step "Create an instance named bukitjalilstadium-rate-limit (any name will do)."
+step "Open it and copy the ID."
+ask RATE_LIMIT_ID "Paste the namespace ID:"
+write_env RATE_LIMIT_ID "$RATE_LIMIT_ID"
 
 # ── 4 ─────────────────────────────────────────────────────────────────────
-stage "Enable Cloudflare Web Analytics"
-say "The self-hosted Umami tracker is already in the code. This is the second"
-say "tracker, and it needs no code: Cloudflare injects its beacon, and only for"
-say "the production domain, so previews stay out of it."
-open_url "$PROJECT_URL"
-step "Open the project, find Web Analytics, and enable it for this project."
-pause "Press Enter once it is on."
+stage "GitHub: a token that can open pull requests"
+say "A fine-grained token, limited to this one repository, so the site can file a"
+say "Contribution for review and nothing else."
+open_url "https://github.com/settings/personal-access-tokens/new"
+step "Token name: anything, e.g. 'bukitjalilstadium contribute'."
+step "Expiration: pick something you will remember to renew."
+step "Repository access: 'Only select repositories' -> afrieirham/bukitjalilstadium."
+step "Permissions: Contents -> Read and write; Pull requests -> Read and write."
+note "  Metadata read is added automatically and is required."
+step "Generate the token and copy it."
+ask_secret GITHUB_TOKEN "Paste the token:"
+write_env GITHUB_TOKEN "$GITHUB_TOKEN"
 
 # ── 5 ─────────────────────────────────────────────────────────────────────
-stage "Verify the live domain"
-say "Checking the things that would be wrong if the cutover half-worked."
-say ""
-check "apex serves the site"                "200" "$SITE/"
-check_body "apex is the new site" "Stadium Bukit Jalil (TM Stadium Nasional) Seating View" "$SITE/"
-check "a Section page, no redirect"        "200" "$SITE/101"
-check "a Section page with a slash"        "308" "$SITE/101/"
-check "the 404 page"                       "404" "$SITE/does-not-exist"
-check "the contribute form"                "200" "$SITE/contribute"
-check "the sitemap"                        "200" "$SITE/sitemap.xml"
-check "robots"                             "200" "$SITE/robots.txt"
-check "www redirects to the apex"          "301" "https://www.bukitjalilstadium.com/"
-say ""
-step "Also open the site in a browser and click a Section, then a photo, and"
-step "confirm the console has no errors:"
-open_url "$SITE"
+stage "Pages: the two secrets"
+say "Secrets are the only thing the dashboard can still manage on this project,"
+say "because wrangler.jsonc owns everything else."
+open_url "https://dash.cloudflare.com/674dbb32223211880bd2173cddf921a7/pages/view/bukitjalilstadium"
+step "Open Settings, then Variables and Secrets."
+step "Add a Secret named TURNSTILE_SECRET, for both Production and Preview."
+note "    value: the Secret Key from Stage 1 (also saved in .dev.vars)"
+step "Add a Secret named GITHUB_TOKEN, for both environments."
+note "    value: the token from Stage 4 (also saved in .dev.vars)"
+warn "Do not try to add BUCKET, RATE_LIMIT or a site key here: this project's"
+warn "bindings and plain variables come from the repository instead."
+pause "Press Enter once both secrets are saved."
 
 # ── 6 ─────────────────────────────────────────────────────────────────────
-stage "Rollback"
-say "Nothing was deleted, so rollback is one step:"
-step "Re-attach bukitjalilstadium.com to $LEGACY_PROJECT, and remove it from the new project."
-note "  The old project still holds its last deployment, and the new project"
-note "  keeps its pages.dev URL either way."
+stage "Repository: the bindings and the site key"
+say "Writing the bucket, the namespace and the site key into wrangler.jsonc."
+say "None of these are secret, and keeping them in git is what makes the"
+say "configuration reviewable."
+
+say "Patching $APP_DIR/wrangler.jsonc"
+
+patch_wrangler_config() {
+  node - "$APP_DIR/wrangler.jsonc" "$TURNSTILE_SITE_KEY" "$R2_BUCKET" "$RATE_LIMIT_ID" <<'NODE'
+const { readFileSync, writeFileSync } = require("node:fs");
+
+const [file, siteKey, bucket, kvId] = process.argv.slice(2);
+let text = readFileSync(file, "utf8");
+
+const keyPattern = /("TURNSTILE_SITE_KEY":\s*)"[^"]*"/;
+if (!keyPattern.test(text)) throw new Error("TURNSTILE_SITE_KEY is missing from wrangler.jsonc");
+text = text.replace(keyPattern, `$1${JSON.stringify(siteKey)}`);
+
+// Drop any binding lines from a previous run, then insert fresh ones after
+// compatibility_date, which is where the comma already is.
+const lines = text
+  .split("\n")
+  .filter((line) => {
+    const bare = line.replace(/^\s*\/\/\s*/, "").trim();
+    return !bare.startsWith('"r2_buckets"') && !bare.startsWith('"kv_namespaces"');
+  });
+
+const anchor = lines.findIndex((line) => line.includes('"compatibility_date"'));
+if (anchor === -1) throw new Error("compatibility_date is missing from wrangler.jsonc");
+if (!lines[anchor].trimEnd().endsWith(",")) throw new Error("compatibility_date needs a trailing comma");
+
+lines.splice(
+  anchor + 1,
+  0,
+  `  "r2_buckets": [{ "binding": "BUCKET", "bucket_name": ${JSON.stringify(bucket)} }],`,
+  `  "kv_namespaces": [{ "binding": "RATE_LIMIT", "id": ${JSON.stringify(kvId)} }],`,
+);
+text = lines.join("\n");
+
+// The file is JSON with // comments, so strip those and prove it still parses.
+const parsed = JSON.parse(text.replace(/^\s*\/\/.*$/gm, ""));
+if (parsed.vars.TURNSTILE_SITE_KEY !== siteKey) throw new Error("site key did not land");
+if (parsed.r2_buckets[0].bucket_name !== bucket) throw new Error("bucket did not land");
+if (parsed.kv_namespaces[0].id !== kvId) throw new Error("namespace id did not land");
+
+writeFileSync(file, text);
+console.log("  validated wrangler.jsonc");
+NODE
+}
+
+show_bindings_snippet() {
+  say "Add these to wrangler.jsonc, just after compatibility_date:"
+  note "  \"r2_buckets\": [{ \"binding\": \"BUCKET\", \"bucket_name\": \"$R2_BUCKET\" }],"
+  note "  \"kv_namespaces\": [{ \"binding\": \"RATE_LIMIT\", \"id\": \"$RATE_LIMIT_ID\" }],"
+  say "and set this value in the same file:"
+  note "  \"TURNSTILE_SITE_KEY\": \"$TURNSTILE_SITE_KEY\""
+}
+
+if [[ ! -f "$APP_DIR/wrangler.jsonc" ]]; then
+  warn "wrangler.jsonc is missing, so it was left alone."
+  show_bindings_snippet
+  SKIPPED+=("write the bindings into wrangler.jsonc")
+elif ! command -v node >/dev/null 2>&1; then
+  warn "node is not on PATH, so wrangler.jsonc was left alone."
+  show_bindings_snippet
+  SKIPPED+=("write the bindings into wrangler.jsonc")
+elif patch_wrangler_config; then
+  note "  wrote wrangler.jsonc"
+else
+  warn "could not edit wrangler.jsonc automatically."
+  show_bindings_snippet
+  SKIPPED+=("write the bindings into wrangler.jsonc")
+fi
+
 say ""
-step "When you are confident, the legacy directory can be deleted from the"
-step "repository as a separate change. That is the last piece of the migration."
-pause "Press Enter to finish."
+step "Commit and push, so Pages picks the configuration up:"
+note "    git add wrangler.jsonc"
+note "    git commit -m 'chore: connect the contribute bindings'"
+note "    git push"
+warn "Until this is pushed, the deployed site still has no bucket or counter."
+
+# ── 7 ─────────────────────────────────────────────────────────────────────
+stage "Local development file"
+say "Writing the same values plus the secrets to .dev.vars, which wrangler"
+say "reads for local development. It is git-ignored."
+write_env TURNSTILE_SECRET "$TURNSTILE_SECRET"
+write_env TURNSTILE_SITE_KEY "$TURNSTILE_SITE_KEY"
+write_env GITHUB_TOKEN "$GITHUB_TOKEN"
+write_env R2_BUCKET "$R2_BUCKET"
+write_env RATE_LIMIT_ID "$RATE_LIMIT_ID"
+if grep -qE '^\.dev\.vars$' "$APP_DIR/.gitignore" 2>/dev/null; then
+  note "  .dev.vars is already ignored by git."
+else
+  warn "add .dev.vars to .gitignore before committing anything"
+  SKIPPED+=("add .dev.vars to .gitignore")
+fi
+
+# ── 8 ─────────────────────────────────────────────────────────────────────
+stage "Verify"
+say "Wait for the deployment that your push triggered, then check three things."
+say ""
+step "1. The public site key is being served:"
+note "    curl -sS https://bukitjalilstadium-1ms.pages.dev/api/config"
+note "    expect {\"turnstileSiteKey\":\"<your site key>\"}"
+say ""
+step "2. A submission is refused for the right reason:"
+note "    curl -sS -X POST https://bukitjalilstadium-1ms.pages.dev/api/photos \\"
+note "      -F photo=@some.jpg -F turnstileToken=nonsense -w ' %{http_code}\\n'"
+note "    expect 403 'could not confirm you are human'."
+note "    A 503 means a secret or binding is still missing."
+say ""
+step "3. Submit a real Contribution from the site and confirm the pull request"
+step "   appears. Close that test pull request instead of merging it."
+open_url "https://bukitjalilstadium-1ms.pages.dev/contribute"
 
 finish
