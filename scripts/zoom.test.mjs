@@ -1,15 +1,14 @@
-import assert from "node:assert/strict";
-import test from "node:test";
+import { expect, test } from "vitest";
 
 import {
-  FIT_VIEW,
-  MAX_SCALE,
-  MIN_SCALE,
   centerOnPoint,
   clampScale,
   clampTranslation,
+  FIT_VIEW,
   fitSize,
+  MAX_SCALE,
   midpoint,
+  MIN_SCALE,
   panBy,
   pinchView,
   pointerDistance,
@@ -20,30 +19,34 @@ const aspect = 1737 / 1414;
 const viewport = { width: 800, height: 600 };
 
 test("scale is clamped between fit and maximum zoom", () => {
-  assert.equal(clampScale(0.2), MIN_SCALE);
-  assert.equal(clampScale(99), MAX_SCALE);
-  assert.equal(clampScale(2.5), 2.5);
-  assert.equal(clampScale(Number.NaN), MIN_SCALE);
+  expect(clampScale(0.2)).toBe(MIN_SCALE);
+  expect(clampScale(99)).toBe(MAX_SCALE);
+  expect(clampScale(2.5)).toBe(2.5);
+  expect(clampScale(Number.NaN)).toBe(MIN_SCALE);
 });
 
 test("fit size contains the plan without distorting its aspect", () => {
-  assert.deepEqual(fitSize({ width: 1000, height: 1000 }, 2), {
+  expect(fitSize({ width: 1000, height: 1000 }, 2)).toEqual({
     width: 1000,
     height: 500,
   });
-  assert.deepEqual(fitSize({ width: 1000, height: 1000 }, 0.5), {
+  expect(fitSize({ width: 1000, height: 1000 }, 0.5)).toEqual({
     width: 500,
     height: 1000,
   });
-  assert.deepEqual(fitSize({ width: 0, height: 100 }, 1), {
+  expect(fitSize({ width: 0, height: 100 }, 1)).toEqual({
     width: 0,
     height: 0,
   });
 });
 
 test("fit view is always centred and cannot pan at scale 1", () => {
-  const state = clampTranslation({ scale: 1, x: 120, y: -90 }, viewport, aspect);
-  assert.deepEqual(state, FIT_VIEW);
+  const state = clampTranslation(
+    { scale: 1, x: 120, y: -90 },
+    viewport,
+    aspect,
+  );
+  expect(state).toEqual(FIT_VIEW);
 });
 
 test("zooming keeps the focal point fixed on screen", () => {
@@ -60,27 +63,32 @@ test("zooming keeps the focal point fixed on screen", () => {
     x: after.x + after.scale * contentAtFocal.x,
     y: after.y + after.scale * contentAtFocal.y,
   };
-  assert.ok(Math.abs(screenAfter.x - focal.x) < 1e-9);
-  assert.ok(Math.abs(screenAfter.y - focal.y) < 1e-9);
+  expect(Math.abs(screenAfter.x - focal.x)).toBeLessThan(1e-9);
+  expect(Math.abs(screenAfter.y - focal.y)).toBeLessThan(1e-9);
 });
 
 test("zoom respects the scale limits", () => {
-  assert.equal(zoomAt(FIT_VIEW, { x: 0, y: 0 }, 10, viewport, aspect).scale, MAX_SCALE);
-  assert.equal(zoomAt({ ...FIT_VIEW, scale: 3 }, { x: 0, y: 0 }, 0.1, viewport, aspect).scale, MIN_SCALE);
+  expect(zoomAt(FIT_VIEW, { x: 0, y: 0 }, 10, viewport, aspect).scale).toBe(
+    MAX_SCALE,
+  );
+  expect(
+    zoomAt({ ...FIT_VIEW, scale: 3 }, { x: 0, y: 0 }, 0.1, viewport, aspect)
+      .scale,
+  ).toBe(MIN_SCALE);
 });
 
 test("panning is clamped to the zoomed content bounds", () => {
   const fit = fitSize(viewport, aspect);
   const zoomed = { scale: 2, x: 0, y: 0 };
-  const maxX = (zoomState => zoomState)(Math.max(0, (2 * fit.width - viewport.width) / 2));
+  const maxX = Math.max(0, (2 * fit.width - viewport.width) / 2);
   const maxY = (2 * fit.height - viewport.height) / 2;
 
-  assert.deepEqual(panBy(zoomed, 5000, 5000, viewport, aspect), {
+  expect(panBy(zoomed, 5000, 5000, viewport, aspect)).toEqual({
     scale: 2,
     x: maxX,
     y: maxY,
   });
-  assert.deepEqual(panBy(zoomed, -5000, -5000, viewport, aspect), {
+  expect(panBy(zoomed, -5000, -5000, viewport, aspect)).toEqual({
     scale: 2,
     x: -maxX,
     y: -maxY,
@@ -90,8 +98,8 @@ test("panning is clamped to the zoomed content bounds", () => {
 test("pointer distance and midpoint describe a two-finger gesture", () => {
   const a = { x: 0, y: 0 };
   const b = { x: 30, y: 40 };
-  assert.equal(pointerDistance(a, b), 50);
-  assert.deepEqual(midpoint(a, b), { x: 15, y: 20 });
+  expect(pointerDistance(a, b)).toBe(50);
+  expect(midpoint(a, b)).toEqual({ x: 15, y: 20 });
 });
 
 test("pinching scales around the fingers and follows their midpoint", () => {
@@ -106,16 +114,23 @@ test("pinching scales around the fingers and follows their midpoint", () => {
     viewport,
     aspect,
   );
-  assert.equal(next.scale, 2);
-  assert.ok(next.x !== 0 || next.y !== 0);
-  assert.ok(Number.isFinite(next.x) && Number.isFinite(next.y));
+  expect(next.scale).toBe(2);
+  expect(next.x !== 0 || next.y !== 0).toBe(true);
+  expect(Number.isFinite(next.x) && Number.isFinite(next.y)).toBe(true);
 });
 
 test("a degenerate pinch leaves the view alone", () => {
-  assert.deepEqual(
-    pinchView(FIT_VIEW, 0, 120, { x: 0, y: 0 }, { x: 0, y: 0 }, viewport, aspect),
-    FIT_VIEW,
-  );
+  expect(
+    pinchView(
+      FIT_VIEW,
+      0,
+      120,
+      { x: 0, y: 0 },
+      { x: 0, y: 0 },
+      viewport,
+      aspect,
+    ),
+  ).toEqual(FIT_VIEW);
 });
 
 test("centering a section moves its label to the middle when zoomed", () => {
@@ -128,13 +143,12 @@ test("centering a section moves its label to the middle when zoomed", () => {
     x: (point.x - 1737 / 2) * unit,
     y: (point.y - 1414 / 2) * unit,
   };
-  assert.ok(Math.abs(centered.x + centered.scale * base.x) < 1e-6);
-  assert.ok(Math.abs(centered.y + centered.scale * base.y) < 1e-6);
+  expect(Math.abs(centered.x + centered.scale * base.x)).toBeLessThan(1e-6);
+  expect(Math.abs(centered.y + centered.scale * base.y)).toBeLessThan(1e-6);
 });
 
 test("centering at fit stays centred", () => {
-  assert.deepEqual(
+  expect(
     centerOnPoint(FIT_VIEW, { x: 1200, y: 700 }, viewport, aspect),
-    FIT_VIEW,
-  );
+  ).toEqual(FIT_VIEW);
 });

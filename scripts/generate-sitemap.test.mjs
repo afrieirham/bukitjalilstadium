@@ -1,5 +1,4 @@
-import assert from "node:assert/strict";
-import test from "node:test";
+import { expect, test } from "vitest";
 
 import { sitemapUrls } from "./generate-sitemap.mjs";
 
@@ -11,7 +10,7 @@ test("lists the home page, every Section and the contributors page", () => {
     siteUrl: SITE,
   });
 
-  assert.deepEqual(urls, [
+  expect(urls).toEqual([
     SITE,
     `${SITE}/101`,
     `${SITE}/201A-B`,
@@ -21,11 +20,16 @@ test("lists the home page, every Section and the contributors page", () => {
 
 test("leaves out the pages that should not be indexed", () => {
   const urls = sitemapUrls({
-    htmlFiles: ["index.html", "404.html", "__spa-fallback.html", "contribute.html"],
+    htmlFiles: [
+      "index.html",
+      "404.html",
+      "__spa-fallback.html",
+      "contribute.html",
+    ],
     siteUrl: SITE,
   });
 
-  assert.deepEqual(urls, [SITE]);
+  expect(urls).toEqual([SITE]);
 });
 
 test("ignores everything that is not a built page", () => {
@@ -34,7 +38,7 @@ test("ignores everything that is not a built page", () => {
     siteUrl: SITE,
   });
 
-  assert.deepEqual(urls, [SITE]);
+  expect(urls).toEqual([SITE]);
 });
 
 test("lists a page once even if the build repeats it", () => {
@@ -43,9 +47,9 @@ test("lists a page once even if the build repeats it", () => {
     siteUrl: SITE,
   });
 
-  assert.deepEqual(urls, [SITE, `${SITE}/101`]);
+  expect(urls).toEqual([SITE, `${SITE}/101`]);
 });
 
 test("an empty build lists nothing", () => {
-  assert.deepEqual(sitemapUrls({ htmlFiles: [], siteUrl: SITE }), []);
+  expect(sitemapUrls({ htmlFiles: [], siteUrl: SITE })).toEqual([]);
 });

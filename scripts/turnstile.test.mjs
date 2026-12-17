@@ -1,22 +1,22 @@
-import assert from "node:assert/strict";
-import test from "node:test";
+import { expect, test, vi } from "vitest";
 
 import { verifyTurnstile } from "../functions/lib/turnstile.ts";
 
 test("refuses empty or unreasonably large turnstile tokens without calling siteverify", async () => {
-  const originalFetch = globalThis.fetch;
   let called = false;
-  globalThis.fetch = async () => {
-    called = true;
-    return new Response("{}");
-  };
+  const fetchSpy = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async () => {
+      called = true;
+      return new Response("{}");
+    });
 
   try {
-    assert.equal(await verifyTurnstile("secret", ""), false);
-    assert.equal(await verifyTurnstile("secret", "a".repeat(4097)), false);
+    expect(await verifyTurnstile("secret", "")).toBe(false);
+    expect(await verifyTurnstile("secret", "a".repeat(4097))).toBe(false);
   } finally {
-    globalThis.fetch = originalFetch;
+    fetchSpy.mockRestore();
   }
 
-  assert.equal(called, false);
+  expect(called).toBe(false);
 });

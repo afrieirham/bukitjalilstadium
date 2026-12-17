@@ -1,5 +1,4 @@
-import assert from "node:assert/strict";
-import test from "node:test";
+import { expect, test } from "vitest";
 
 import { pullRequestBody } from "../functions/api/contribute.ts";
 
@@ -22,15 +21,13 @@ test("keeps contributor-supplied fields inert in the pull request body", () => {
     "c-test1234",
   );
 
-  assert.match(
-    body,
+  expect(body).toMatch(
     /- Contributor: `\*\*Mallory\*\*` \(`https:\/\/example\.com\/me`\)/,
   );
-  assert.match(
-    body,
+  expect(body).toMatch(
     /> `hello # heading \[link\]\(https:\/\/evil\.test\) @someone`/,
   );
-  assert.equal(body.includes("\n# heading"), false);
+  expect(body.includes("\n# heading")).toBe(false);
 });
 
 test("includes the generated photo preview link", () => {
@@ -47,9 +44,8 @@ test("includes the generated photo preview link", () => {
     "c-test1234",
   );
 
-  assert.match(
-    body,
+  expect(body).toMatch(
     /https:\/\/storage\.bukitjalilstadium\.com\/pending\/11111111-1111-4111-8111-111111111111\.jpg/,
   );
-  assert.match(body, /- Contributor: anonymous/);
+  expect(body).toMatch(/- Contributor: anonymous/);
 });

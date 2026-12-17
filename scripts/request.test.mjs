@@ -1,5 +1,4 @@
-import assert from "node:assert/strict";
-import test from "node:test";
+import { expect, test } from "vitest";
 
 import { readJsonObject } from "../functions/lib/request.ts";
 
@@ -19,34 +18,34 @@ test("reads a JSON object", async () => {
     { maxBytes: 1024 },
   );
 
-  assert.deepEqual(result, { ok: true, value: { apply: true } });
+  expect(result).toEqual({ ok: true, value: { apply: true } });
 });
 
 test("reports malformed JSON as a 400 rather than throwing", async () => {
   const result = await readJsonObject(post("{not json"), { maxBytes: 1024 });
 
-  assert.equal(result.ok, false);
-  assert.equal(result.status, 400);
+  expect(result.ok).toBe(false);
+  expect(result.status).toBe(400);
 });
 
 test("rejects arrays, null and primitives", async () => {
   for (const body of ["[]", "null", '"text"', "42"]) {
     const result = await readJsonObject(post(body), { maxBytes: 1024 });
-    assert.equal(result.ok, false, body);
-    assert.equal(result.status, 400, body);
+    expect(result.ok, body).toBe(false);
+    expect(result.status, body).toBe(400);
   }
 });
 
 test("empty bodies are optional only when allowed", async () => {
   const required = await readJsonObject(post(""), { maxBytes: 1024 });
-  assert.equal(required.ok, false);
-  assert.equal(required.status, 400);
+  expect(required.ok).toBe(false);
+  expect(required.status).toBe(400);
 
   const optional = await readJsonObject(post(""), {
     maxBytes: 1024,
     allowEmpty: true,
   });
-  assert.deepEqual(optional, { ok: true, value: {} });
+  expect(optional).toEqual({ ok: true, value: {} });
 });
 
 test("rejects an oversized declared body without reading it", async () => {
@@ -55,8 +54,8 @@ test("rejects an oversized declared body without reading it", async () => {
     { maxBytes: 1024 },
   );
 
-  assert.equal(result.ok, false);
-  assert.equal(result.status, 413);
+  expect(result.ok).toBe(false);
+  expect(result.status).toBe(413);
 });
 
 test("rejects an oversized streamed body", async () => {
@@ -64,6 +63,6 @@ test("rejects an oversized streamed body", async () => {
     maxBytes: 1024,
   });
 
-  assert.equal(result.ok, false);
-  assert.equal(result.status, 413);
+  expect(result.ok).toBe(false);
+  expect(result.status).toBe(413);
 });

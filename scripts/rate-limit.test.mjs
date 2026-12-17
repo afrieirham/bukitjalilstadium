@@ -1,5 +1,4 @@
-import assert from "node:assert/strict";
-import test from "node:test";
+import { expect, test } from "vitest";
 
 import { withinRateLimit } from "../functions/lib/rate-limit.ts";
 
@@ -26,9 +25,12 @@ test("allows up to the limit and then refuses", async () => {
   const store = fakeStore();
 
   for (let attempt = 1; attempt <= 3; attempt += 1) {
-    assert.equal(await withinRateLimit(store, "1.2.3.4", options), true, `attempt ${attempt}`);
+    expect(
+      await withinRateLimit(store, "1.2.3.4", options),
+      `attempt ${attempt}`,
+    ).toBe(true);
   }
-  assert.equal(await withinRateLimit(store, "1.2.3.4", options), false);
+  expect(await withinRateLimit(store, "1.2.3.4", options)).toBe(false);
 });
 
 test("counts each source separately", async () => {
@@ -38,22 +40,32 @@ test("counts each source separately", async () => {
   await withinRateLimit(store, "1.2.3.4", options);
   await withinRateLimit(store, "1.2.3.4", options);
 
-  assert.equal(await withinRateLimit(store, "1.2.3.4", options), false);
-  assert.equal(await withinRateLimit(store, "5.6.7.8", options), true);
+  expect(await withinRateLimit(store, "1.2.3.4", options)).toBe(false);
+  expect(await withinRateLimit(store, "5.6.7.8", options)).toBe(true);
 });
 
 test("starts again in the next window", async () => {
   const store = fakeStore();
   const start = 1_700_000_000_000;
 
-  assert.equal(await withinRateLimit(store, "1.2.3.4", { ...options, now: start }), true);
-  assert.equal(await withinRateLimit(store, "1.2.3.4", { ...options, now: start }), true);
-  assert.equal(await withinRateLimit(store, "1.2.3.4", { ...options, now: start }), true);
-  assert.equal(await withinRateLimit(store, "1.2.3.4", { ...options, now: start }), false);
-  assert.equal(
-    await withinRateLimit(store, "1.2.3.4", { ...options, now: start + 3_600_000 }),
-    true,
-  );
+  expect(
+    await withinRateLimit(store, "1.2.3.4", { ...options, now: start }),
+  ).toBe(true);
+  expect(
+    await withinRateLimit(store, "1.2.3.4", { ...options, now: start }),
+  ).toBe(true);
+  expect(
+    await withinRateLimit(store, "1.2.3.4", { ...options, now: start }),
+  ).toBe(true);
+  expect(
+    await withinRateLimit(store, "1.2.3.4", { ...options, now: start }),
+  ).toBe(false);
+  expect(
+    await withinRateLimit(store, "1.2.3.4", {
+      ...options,
+      now: start + 3_600_000,
+    }),
+  ).toBe(true);
 });
 
 test("lets counters expire rather than holding them forever", async () => {
@@ -61,5 +73,5 @@ test("lets counters expire rather than holding them forever", async () => {
 
   await withinRateLimit(store, "1.2.3.4", options);
 
-  assert.deepEqual(store.expiries, [7200]);
+  expect(store.expiries).toEqual([7200]);
 });

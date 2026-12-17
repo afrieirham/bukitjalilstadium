@@ -1,5 +1,4 @@
-import assert from "node:assert/strict";
-import test from "node:test";
+import { expect, test } from "vitest";
 
 import {
   detectImageFormat,
@@ -56,33 +55,32 @@ function pngChunk(type, data) {
 }
 
 test("recognises the formats we accept and nothing else", () => {
-  assert.equal(detectImageFormat(bytes(SOI, EOI)), "jpeg");
-  assert.equal(detectImageFormat(bytes(pngSignature())), "png");
-  assert.equal(detectImageFormat(new TextEncoder().encode("<html>")), null);
-  assert.equal(
+  expect(detectImageFormat(bytes(SOI, EOI))).toBe("jpeg");
+  expect(detectImageFormat(bytes(pngSignature()))).toBe("png");
+  expect(detectImageFormat(new TextEncoder().encode("<html>"))).toBeNull();
+  expect(
     detectImageFormat(bytes([0xff, 0xd8])),
-    null,
     "a lone start-of-image marker is a truncated file, not a JPEG",
-  );
-  assert.equal(detectImageFormat(bytes([0x89, 0x50])), null);
+  ).toBeNull();
+  expect(detectImageFormat(bytes([0x89, 0x50]))).toBeNull();
 });
 
 test("drops the JPEG segment that carries location data", () => {
   const original = bytes(SOI, jpegApp0(), jpegApp1(), jpegScan(), EOI);
   const stripped = stripLocationMetadata(original, "jpeg");
 
-  assert.equal(contains(stripped, jpegApp1()), false);
-  assert.equal(contains(stripped, jpegApp0()), true);
-  assert.equal(contains(stripped, jpegScan()), true);
-  assert.deepEqual([...stripped.subarray(0, 2)], SOI);
-  assert.deepEqual([...stripped.subarray(-2)], EOI);
-  assert.equal(stripped.length, original.length - jpegApp1().length);
+  expect(contains(stripped, jpegApp1())).toBe(false);
+  expect(contains(stripped, jpegApp0())).toBe(true);
+  expect(contains(stripped, jpegScan())).toBe(true);
+  expect([...stripped.subarray(0, 2)]).toEqual(SOI);
+  expect([...stripped.subarray(-2)]).toEqual(EOI);
+  expect(stripped.length).toBe(original.length - jpegApp1().length);
 });
 
 test("leaves an already-clean JPEG alone", () => {
   const original = bytes(SOI, jpegApp0(), jpegScan(), EOI);
 
-  assert.deepEqual([...stripLocationMetadata(original, "jpeg")], [...original]);
+  expect([...stripLocationMetadata(original, "jpeg")]).toEqual([...original]);
 });
 
 test("drops the PNG chunk that carries location data but keeps the rest", () => {
@@ -93,11 +91,11 @@ test("drops the PNG chunk that carries location data but keeps the rest", () => 
   const original = bytes(pngSignature(), ihdr, exif, text, iend);
   const stripped = stripLocationMetadata(original, "png");
 
-  assert.equal(contains(stripped, exif), false);
-  assert.equal(contains(stripped, ihdr), true);
-  assert.equal(contains(stripped, text), true);
-  assert.equal(contains(stripped, iend), true);
-  assert.equal(stripped.length, original.length - exif.length);
+  expect(contains(stripped, exif)).toBe(false);
+  expect(contains(stripped, ihdr)).toBe(true);
+  expect(contains(stripped, text)).toBe(true);
+  expect(contains(stripped, iend)).toBe(true);
+  expect(stripped.length).toBe(original.length - exif.length);
 });
 
 test("keeps the PNG signature intact", () => {
@@ -108,7 +106,7 @@ test("keeps the PNG signature intact", () => {
   );
   const stripped = stripLocationMetadata(original, "png");
 
-  assert.deepEqual([...stripped.subarray(0, 8)], pngSignature());
+  expect([...stripped.subarray(0, 8)]).toEqual(pngSignature());
 });
 
 test("returns a malformed PNG with an oversized chunk length untouched", () => {
@@ -116,5 +114,5 @@ test("returns a malformed PNG with an oversized chunk length untouched", () => {
   const original = bytes(pngSignature(), oversized, [0x49, 0x48, 0x44, 0x52]);
   const stripped = stripLocationMetadata(original, "png");
 
-  assert.deepEqual([...stripped], [...original]);
+  expect([...stripped]).toEqual([...original]);
 });

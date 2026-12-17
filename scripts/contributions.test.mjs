@@ -1,5 +1,4 @@
-import assert from "node:assert/strict";
-import test from "node:test";
+import { expect, test } from "vitest";
 
 import {
   creditedContributors,
@@ -27,16 +26,16 @@ test("groups photos under the Section they were taken from", () => {
     contribution("c", "104"),
   ]);
 
-  assert.deepEqual([...grouped.keys()].sort(), ["101", "104"]);
-  assert.equal(grouped.get("104")?.length, 2);
-  assert.equal(grouped.get("101")?.length, 1);
+  expect([...grouped.keys()].sort()).toEqual(["101", "104"]);
+  expect(grouped.get("104")?.length).toBe(2);
+  expect(grouped.get("101")?.length).toBe(1);
 });
 
 test("a Section with no photos is simply absent, not present and empty", () => {
   const grouped = photosBySection([contribution("a", "104")]);
 
-  assert.equal(grouped.has("999"), false);
-  assert.deepEqual(grouped.get("999") ?? [], []);
+  expect(grouped.has("999")).toBe(false);
+  expect(grouped.get("999") ?? []).toEqual([]);
 });
 
 test("populated Sections are the ones with at least one photo", () => {
@@ -46,8 +45,8 @@ test("populated Sections are the ones with at least one photo", () => {
     contribution("c", "301A/B"),
   ]);
 
-  assert.deepEqual([...populated].sort(), ["104", "301A/B"]);
-  assert.equal(populated.has("101"), false);
+  expect([...populated].sort()).toEqual(["104", "301A/B"]);
+  expect(populated.has("101")).toBe(false);
 });
 
 function credited(submissionId, section, name, href = null) {
@@ -63,8 +62,8 @@ test("a Contributor with several Contributions is listed once", () => {
     credited("b", "104", "Emily Yeo"),
   ]);
 
-  assert.equal(credits.length, 1);
-  assert.deepEqual(credits[0], {
+  expect(credits.length).toBe(1);
+  expect(credits[0]).toEqual({
     name: "Emily Yeo",
     href: null,
     sections: ["104", "105"],
@@ -73,13 +72,20 @@ test("a Contributor with several Contributions is listed once", () => {
 
 test("a Contributor keeps a link when they gave one", () => {
   const credits = creditedContributors([
-    credited("a", "104", "@violetzero_94", "https://www.tiktok.com/@violetzero_94"),
+    credited(
+      "a",
+      "104",
+      "@violetzero_94",
+      "https://www.tiktok.com/@violetzero_94",
+    ),
     credited("b", "116", "Anon"),
   ]);
-  const hrefs = Object.fromEntries(credits.map((credit) => [credit.name, credit.href]));
+  const hrefs = Object.fromEntries(
+    credits.map((credit) => [credit.name, credit.href]),
+  );
 
-  assert.equal(hrefs["@violetzero_94"], "https://www.tiktok.com/@violetzero_94");
-  assert.equal(hrefs.Anon, null);
+  expect(hrefs["@violetzero_94"]).toBe("https://www.tiktok.com/@violetzero_94");
+  expect(hrefs.Anon).toBeNull();
 });
 
 test("Contributors are ordered by name and list Sections in map order", () => {
@@ -89,13 +95,10 @@ test("Contributors are ordered by name and list Sections in map order", () => {
     credited("c", "104", "Zed"),
   ]);
 
-  assert.deepEqual(
-    credits.map((credit) => [credit.name, credit.sections]),
-    [
-      ["Ana", ["301A/B"]],
-      ["Zed", ["104", "303"]],
-    ],
-  );
+  expect(credits.map((credit) => [credit.name, credit.sections])).toEqual([
+    ["Ana", ["301A/B"]],
+    ["Zed", ["104", "303"]],
+  ]);
 });
 
 test("photos with no credited person add nobody", () => {
@@ -104,7 +107,7 @@ test("photos with no credited person add nobody", () => {
     contribution("b", "105"),
   ]);
 
-  assert.deepEqual(credits, []);
+  expect(credits).toEqual([]);
 });
 
 test("the same name with and without a link stays distinct", () => {
@@ -113,6 +116,5 @@ test("the same name with and without a link stays distinct", () => {
     credited("b", "105", "Anon", "https://example.com/anon"),
   ]);
 
-  assert.equal(credits.length, 2);
+  expect(credits.length).toBe(2);
 });
-

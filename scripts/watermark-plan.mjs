@@ -1,7 +1,7 @@
 /**
  * The reasoning half of the publish-time watermark: which photos need it, and
  * what the overlay looks like. Kept free of `sharp`, S3 and the filesystem so
- * it runs under `node --test scripts/` without the tool's dependencies
+ * it runs under `vitest run` without the tool's dependencies
  * installed. The IO half is `tools/watermark/watermark.mjs`.
  *
  * Plain `.mjs` rather than TypeScript for the same reason as
