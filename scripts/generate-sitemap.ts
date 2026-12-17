@@ -4,15 +4,24 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 /** Pages that exist but should not be offered to search engines. */
-const EXCLUDED = new Set(["404.html", "__spa-fallback.html", "contribute.html"]);
+const EXCLUDED = new Set([
+  "404.html",
+  "__spa-fallback.html",
+  "contribute.html",
+]);
 
 /**
  * The pages worth listing, taken from the build output rather than from the
  * Section data. The output is what actually got built, so the sitemap cannot
- * drift from the site, and this script needs no TypeScript import — it runs
- * under whatever Node the build host provides.
+ * drift from the site.
  */
-export function sitemapUrls({ htmlFiles, siteUrl }) {
+export function sitemapUrls({
+  htmlFiles,
+  siteUrl,
+}: {
+  htmlFiles: string[];
+  siteUrl: string;
+}): string[] {
   const paths = [
     ...new Set(
       htmlFiles
@@ -25,7 +34,7 @@ export function sitemapUrls({ htmlFiles, siteUrl }) {
   return paths.map((page) => (page === "/" ? siteUrl : `${siteUrl}${page}`));
 }
 
-export function renderSitemap(urls) {
+export function renderSitemap(urls: string[]): string {
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
@@ -40,7 +49,9 @@ const isMain =
 
 if (isMain) {
   const appRoot = path.resolve(import.meta.dirname, "..");
-  const clientDir = path.resolve(process.argv[2] ?? path.join(appRoot, "build/client"));
+  const clientDir = path.resolve(
+    process.argv[2] ?? path.join(appRoot, "build/client"),
+  );
   const siteUrl = process.env.SITE_URL ?? "https://bukitjalilstadium.com";
 
   if (!statSync(clientDir, { throwIfNoEntry: false })?.isDirectory()) {
@@ -51,5 +62,7 @@ if (isMain) {
   const urls = sitemapUrls({ htmlFiles: readdirSync(clientDir), siteUrl });
   writeFileSync(path.join(clientDir, "sitemap.xml"), renderSitemap(urls));
 
-  console.log(`generate-sitemap: ${urls.length} urls → build/client/sitemap.xml`);
+  console.log(
+    `generate-sitemap: ${urls.length} urls → build/client/sitemap.xml`,
+  );
 }

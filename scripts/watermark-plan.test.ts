@@ -6,8 +6,8 @@ import {
   planWatermarks,
   WATERMARK_OPACITY,
   watermarkSvg,
-} from "./watermark-plan.mjs";
-import { WORDMARK_PATH } from "./watermark-wordmark.mjs";
+} from "./watermark-plan.ts";
+import { WORDMARK_PATH } from "./watermark-wordmark.ts";
 
 const PENDING = "pending/11111111-1111-4111-8111-111111111111.jpg";
 const PENDING_PNG = "pending/22222222-2222-4222-8222-222222222222.png";
@@ -79,8 +79,8 @@ test("scales the tile with the image rather than the pixel count", () => {
   const small = watermarkSvg(1000, 750);
   const large = watermarkSvg(4000, 3000);
 
-  const tileWidth = (svg) =>
-    Number(svg.match(/<pattern id="tile" width="(\d+)"/)[1]);
+  const tileWidth = (svg: string): number =>
+    Number(svg.match(/<pattern id="tile" width="(\d+)"/)![1]);
   expect(tileWidth(large) / tileWidth(small)).toBe(4);
 });
 

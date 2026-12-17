@@ -5,11 +5,11 @@ import {
   stripLocationMetadata,
 } from "../functions/lib/images.ts";
 
-function bytes(...parts) {
+function bytes(...parts: number[][]): Uint8Array {
   return Uint8Array.from(parts.flat());
 }
 
-function contains(haystack, needle) {
+function contains(haystack: Uint8Array, needle: number[]): boolean {
   outer: for (let i = 0; i <= haystack.length - needle.length; i += 1) {
     for (let j = 0; j < needle.length; j += 1) {
       if (haystack[i + j] !== needle[j]) continue outer;
@@ -22,23 +22,23 @@ function contains(haystack, needle) {
 const SOI = [0xff, 0xd8];
 const EOI = [0xff, 0xd9];
 
-function jpegApp0() {
+function jpegApp0(): number[] {
   return [0xff, 0xe0, 0x00, 0x04, 0x00, 0x00];
 }
 
-function jpegApp1() {
+function jpegApp1(): number[] {
   return [0xff, 0xe1, 0x00, 0x06, 0x45, 0x58, 0x49, 0x46];
 }
 
-function jpegScan() {
+function jpegScan(): number[] {
   return [0xff, 0xda, 0x00, 0x02, 0x01, 0x02, 0x03];
 }
 
-function pngSignature() {
+function pngSignature(): number[] {
   return [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 }
 
-function pngChunk(type, data) {
+function pngChunk(type: string, data: number[]): number[] {
   const length = data.length;
   return [
     (length >>> 24) & 255,

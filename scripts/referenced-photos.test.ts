@@ -13,9 +13,9 @@ import { expect, test } from "vitest";
 import {
   collectReferencedPhotos,
   generateReferencedPhotos,
-} from "./generate-referenced-photos.mjs";
+} from "./generate-referenced-photos.ts";
 
-function contribution(submissionId, photo) {
+function contribution(submissionId: string, photo: string) {
   return {
     submissionId,
     section: "104",

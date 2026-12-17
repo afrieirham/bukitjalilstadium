@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 
-import { sitemapUrls } from "./generate-sitemap.mjs";
+import { sitemapUrls } from "./generate-sitemap.ts";
 
 const SITE = "https://bukitjalilstadium.com";
 

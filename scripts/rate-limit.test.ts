@@ -1,18 +1,30 @@
 import { expect, test } from "vitest";
 
-import { withinRateLimit } from "../functions/lib/rate-limit.ts";
+import {
+  withinRateLimit,
+  type CounterStore,
+} from "../functions/lib/rate-limit.ts";
 
-function fakeStore(initial = {}) {
-  const values = new Map(Object.entries(initial));
-  const expiries = [];
+interface FakeStore extends CounterStore {
+  values: Map<string, string>;
+  expiries: (number | undefined)[];
+}
+
+function fakeStore(initial: Record<string, string> = {}): FakeStore {
+  const values = new Map<string, string>(Object.entries(initial));
+  const expiries: (number | undefined)[] = [];
 
   return {
     values,
     expiries,
-    async get(key) {
+    async get(key: string) {
       return values.get(key) ?? null;
     },
-    async put(key, value, options) {
+    async put(
+      key: string,
+      value: string,
+      options?: { expirationTtl?: number },
+    ) {
       values.set(key, value);
       expiries.push(options?.expirationTtl);
     },

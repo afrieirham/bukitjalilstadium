@@ -9,7 +9,7 @@
  * a no-op. Legacy `seats/*` photos are never touched; the plan module filters
  * them out.
  *
- * Usage: node watermark.mjs <file-list>   (one changed JSON path per line)
+ * Usage: node watermark.ts <file-list>   (one changed JSON path per line)
  *
  * Required environment: R2_ACCOUNT_ID, R2_ACCESS_KEY_ID,
  * R2_SECRET_ACCESS_KEY, R2_BUCKET, R2_ORIGINALS_BUCKET.
@@ -32,10 +32,19 @@ import {
   WATERMARKED_METADATA_KEY,
   WATERMARKED_METADATA_VALUE,
   watermarkSvg,
-} from "../../scripts/watermark-plan.mjs";
+  type WatermarkContribution,
+} from "../../scripts/watermark-plan.ts";
 
 const JPEG_QUALITY = 90;
 const IMMUTABLE = "public, max-age=31536000, immutable";
+
+interface WatermarkEnv {
+  accountId: string;
+  accessKeyId: string;
+  secretAccessKey: string;
+  bucket: string;
+  originalsBucket: string;
+}
 
 const fileList = process.argv[2] ?? process.env.CHANGED_FILES ?? "";
 const changedFiles = readFileList(fileList);
@@ -47,7 +56,10 @@ if (changedFiles.length === 0) {
 
 const contributions = changedFiles
   .map(parseJson)
-  .filter((contribution) => contribution !== null);
+  .filter(
+    (contribution): contribution is WatermarkContribution =>
+      contribution !== null,
+  );
 
 const candidates = photoKeysFromContributions(contributions);
 if (candidates.length === 0) {
@@ -65,7 +77,7 @@ const client = new S3Client({
   },
 });
 
-const alreadyDone = [];
+const alreadyDone: string[] = [];
 for (const key of candidates) {
   if (await isWatermarked(key)) alreadyDone.push(key);
 }
@@ -97,7 +109,7 @@ for (const key of todo) {
 console.log(`watermark: ${todo.length - failed}/${todo.length} done`);
 if (failed > 0) process.exitCode = 1;
 
-async function watermark(key) {
+async function watermark(key: string): Promise<void> {
   // Archive the pristine copy first. If this fails, the photo is left untouched
   // rather than overwritten, so the original is never lost.
   await archive(key);
@@ -105,6 +117,8 @@ async function watermark(key) {
   const object = await client.send(
     new GetObjectCommand({ Bucket: env.bucket, Key: key }),
   );
+  if (!object.Body) throw new Error(`watermark: empty object for ${key}`);
+
   const bytes = Buffer.from(await object.Body.transformToByteArray());
 
   const image = sharp(bytes);
@@ -113,10 +127,11 @@ async function watermark(key) {
   const overlay = Buffer.from(watermarkSvg(width, height));
   const png = key.endsWith(".png");
 
-  const output = await image
-    .composite([{ input: overlay, top: 0, left: 0 }])
-    .toFormat(png ? "png" : "jpeg", png ? {} : { quality: JPEG_QUALITY })
-    .toBuffer();
+  const pipeline = image.composite([{ input: overlay, top: 0, left: 0 }]);
+  const formatted = png
+    ? pipeline.toFormat("png")
+    : pipeline.toFormat("jpeg", { quality: JPEG_QUALITY });
+  const output = await formatted.toBuffer();
 
   await client.send(
     new PutObjectCommand({
@@ -136,14 +151,14 @@ async function watermark(key) {
  * object versioning, so this is how the original is kept. Skips the copy if the
  * master is already there, which keeps a re-run cheap.
  */
-async function archive(key) {
+async function archive(key: string): Promise<void> {
   try {
     await client.send(
       new HeadObjectCommand({ Bucket: env.originalsBucket, Key: key }),
     );
     return;
   } catch (error) {
-    if (error?.$metadata?.httpStatusCode !== 404) throw error;
+    if (!isS3NotFound(error)) throw error;
   }
 
   await client.send(
@@ -155,7 +170,7 @@ async function archive(key) {
   );
 }
 
-async function isWatermarked(key) {
+async function isWatermarked(key: string): Promise<boolean> {
   try {
     const head = await client.send(
       new HeadObjectCommand({ Bucket: env.bucket, Key: key }),
@@ -164,12 +179,12 @@ async function isWatermarked(key) {
       head.Metadata?.[WATERMARKED_METADATA_KEY] === WATERMARKED_METADATA_VALUE
     );
   } catch (error) {
-    if (error?.$metadata?.httpStatusCode === 404) return false;
+    if (isS3NotFound(error)) return false;
     throw error;
   }
 }
 
-function readFileList(path) {
+function readFileList(path: string): string[] {
   if (!path) return [];
   try {
     return readFileSync(path, "utf8")
@@ -181,24 +196,26 @@ function readFileList(path) {
   }
 }
 
-function parseJson(path) {
+function parseJson(path: string): WatermarkContribution | null {
   try {
-    return JSON.parse(readFileSync(path, "utf8"));
+    return JSON.parse(readFileSync(path, "utf8")) as WatermarkContribution;
   } catch (error) {
-    console.warn(`watermark: skipping ${path}: ${error.message}`);
+    console.warn(`watermark: skipping ${path}: ${messageFor(error)}`);
     return null;
   }
 }
 
-function requireEnv() {
-  const names = [
-    "R2_ACCOUNT_ID",
-    "R2_ACCESS_KEY_ID",
-    "R2_SECRET_ACCESS_KEY",
-    "R2_BUCKET",
-    "R2_ORIGINALS_BUCKET",
-  ];
-  const missing = names.filter((name) => !process.env[name]);
+function requireEnv(): WatermarkEnv {
+  const values = {
+    R2_ACCOUNT_ID: process.env.R2_ACCOUNT_ID,
+    R2_ACCESS_KEY_ID: process.env.R2_ACCESS_KEY_ID,
+    R2_SECRET_ACCESS_KEY: process.env.R2_SECRET_ACCESS_KEY,
+    R2_BUCKET: process.env.R2_BUCKET,
+    R2_ORIGINALS_BUCKET: process.env.R2_ORIGINALS_BUCKET,
+  };
+  const missing = Object.entries(values)
+    .filter(([, value]) => !value)
+    .map(([name]) => name);
 
   if (missing.length > 0) {
     console.error(`watermark: missing ${missing.join(", ")}`);
@@ -206,10 +223,21 @@ function requireEnv() {
   }
 
   return {
-    accountId: process.env.R2_ACCOUNT_ID,
-    accessKeyId: process.env.R2_ACCESS_KEY_ID,
-    secretAccessKey: process.env.R2_SECRET_ACCESS_KEY,
-    bucket: process.env.R2_BUCKET,
-    originalsBucket: process.env.R2_ORIGINALS_BUCKET,
+    accountId: values.R2_ACCOUNT_ID!,
+    accessKeyId: values.R2_ACCESS_KEY_ID!,
+    secretAccessKey: values.R2_SECRET_ACCESS_KEY!,
+    bucket: values.R2_BUCKET!,
+    originalsBucket: values.R2_ORIGINALS_BUCKET!,
   };
+}
+
+function isS3NotFound(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) return false;
+  const metadata = (error as { $metadata?: { httpStatusCode?: number } })
+    .$metadata;
+  return metadata?.httpStatusCode === 404;
+}
+
+function messageFor(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }

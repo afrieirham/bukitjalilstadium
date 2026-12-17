@@ -3,10 +3,11 @@ import { expect, test } from "vitest";
 import { onRequestPost as cleanup } from "../functions/api/cleanup.ts";
 import { onRequestPost as contribute } from "../functions/api/contribute.ts";
 import { onRequestPost as uploadPhoto } from "../functions/api/photos.ts";
+import type { Env } from "../functions/lib/types.ts";
 
-function env(overrides = {}) {
-  const values = new Map();
-  return {
+function env(overrides: Partial<Env> = {}): Env {
+  const values = new Map<string, string>();
+  const base: Env = {
     BUCKET: {
       async put() {},
       async head() {
@@ -18,18 +19,18 @@ function env(overrides = {}) {
       async delete() {},
     },
     RATE_LIMIT: {
-      async get(key) {
+      async get(key: string) {
         return values.get(key) ?? null;
       },
-      async put(key, value) {
+      async put(key: string, value: string) {
         values.set(key, value);
       },
     },
     TURNSTILE_SECRET: "test-secret",
     GITHUB_TOKEN: "test-token",
     GITHUB_REPO: "owner/repo",
-    ...overrides,
   };
+  return { ...base, ...overrides };
 }
 
 test("contribute returns 400 for malformed JSON instead of throwing", async () => {

@@ -48,7 +48,7 @@ test("every Section has both neighbours and they stay within its level", () => {
 
 test("following left around a level returns to the start", () => {
   const levelOne = sectionIds.filter((id) => sectionLevel(id) === 1);
-  const visited = new Set();
+  const visited = new Set<string>();
   let current = "101";
 
   for (let step = 0; step < levelOne.length; step += 1) {
@@ -85,13 +85,15 @@ test("a level shift matches the suffix when the target has one", () => {
 test("a level shift falls back to the nearest number", () => {
   // There is no 231A, so 131A lands on the closest Level 2 Section.
   const landed = sectionLevelShift("131A", sectionIds, 1);
+  expect(landed).not.toBeNull();
+  if (landed === null) throw new Error("Expected a level shift target");
   expect(sectionLevel(landed)).toBe(2);
   expect(landed).toBe("231");
 });
 
 test("a level shift always lands on the target level", () => {
   for (const section of sectionIds) {
-    for (const direction of [-1, 1]) {
+    for (const direction of [-1, 1] as const) {
       const landed = sectionLevelShift(section, sectionIds, direction);
       if (landed === null) continue;
       expect(sectionLevel(landed)).toBe(sectionLevel(section) + direction);

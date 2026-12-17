@@ -3,12 +3,13 @@ import { expect, test } from "vitest";
 import {
   buildContributionFiles,
   validateSubmission,
+  type SubmissionDraft,
 } from "../app/lib/submission.ts";
 
 const KEY_A = "pending/11111111-1111-4111-8111-111111111111.jpg";
 const KEY_B = "pending/22222222-2222-4222-8222-222222222222.png";
 
-function draft(overrides = {}) {
+function draft(overrides: Partial<SubmissionDraft> = {}): SubmissionDraft {
   return {
     section: "201A/B",
     photos: [KEY_A],
@@ -24,7 +25,9 @@ function draft(overrides = {}) {
 
 const SECTIONS = ["101", "131A", "201A/B", "318A/B", "334"];
 
-function errorsFor(overrides) {
+function errorsFor(
+  overrides: Partial<SubmissionDraft>,
+): Record<string, string> {
   return validateSubmission(draft(overrides), SECTIONS).errors;
 }
 
@@ -151,6 +154,8 @@ test("writes one contribution file per photo, in order", () => {
     draft({ photos: [KEY_A, KEY_B] }),
     SECTIONS,
   );
+  expect(submission).not.toBeNull();
+  if (!submission) throw new Error("Expected a valid submission");
   const files = buildContributionFiles(submission, "c-abc123");
 
   expect(files.map((file) => file.path)).toEqual([

@@ -11,9 +11,9 @@ import path from "node:path";
 
 import { expect, test } from "vitest";
 
-import { flattenPrerender } from "./flatten-prerender.mjs";
+import { flattenPrerender } from "./flatten-prerender.ts";
 
-function fixture(tree) {
+function fixture(tree: Record<string, string>): string {
   const root = mkdtempSync(path.join(tmpdir(), "flatten-prerender-"));
   for (const [relative, contents] of Object.entries(tree)) {
     const file = path.join(root, relative);
@@ -23,7 +23,7 @@ function fixture(tree) {
   return root;
 }
 
-function read(root, relative) {
+function read(root: string, relative: string): string {
   return readFileSync(path.join(root, relative), "utf8");
 }
 

@@ -98,9 +98,11 @@ tools/watermark/pnpm-workspace.yaml  pnpm policy config for the watermark tool
 
 ## Local development
 
-Requirements: Node.js 22 or newer and pnpm 12.29.0. The version is pinned in
-both `package.json` files via `packageManager`; enable Corepack where available
-(`corepack enable`) or install that pnpm version directly.
+Requirements: Node.js 22.18 or newer (for native TypeScript type stripping
+when build helpers and the watermark tool are run directly with Node) and
+pnpm 12.29.0. The version is pinned in both `package.json` files via
+`packageManager`; enable Corepack where available (`corepack enable`) or
+install that pnpm version directly.
 
 ```bash
 pnpm install --frozen-lockfile

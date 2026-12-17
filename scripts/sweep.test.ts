@@ -5,6 +5,10 @@ import {
   parsePullRequests,
   stalePullRequests,
   sweepDecisions,
+  type PendingObject,
+  type PullRequestReview,
+  type SweepDecision,
+  type SweepReason,
 } from "../functions/lib/sweep.ts";
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -14,7 +18,7 @@ const THRESHOLD = 30 * DAY;
 const OLD = "pending/11111111-1111-4111-8111-111111111111.jpg";
 const OTHER = "pending/22222222-2222-4222-8222-222222222222.png";
 
-function pending(key, ageInDays) {
+function pending(key: string, ageInDays: number): PendingObject {
   return { key, uploadedAt: new Date(NOW - ageInDays * DAY) };
 }
 
@@ -23,7 +27,7 @@ function review({
   open = true,
   merged = false,
   photos = [OLD],
-} = {}) {
+}: Partial<PullRequestReview> = {}): PullRequestReview {
   return { branch, open, merged, photos, openedAt: new Date(NOW - DAY) };
 }
 
@@ -32,7 +36,12 @@ function decide({
   reviews = [],
   published = [],
   olderThanMs = THRESHOLD,
-}) {
+}: {
+  pendingObjects: PendingObject[];
+  reviews?: PullRequestReview[];
+  published?: string[];
+  olderThanMs?: number;
+}): SweepDecision[] {
   return sweepDecisions({
     pending: pendingObjects,
     reviews,
@@ -42,7 +51,10 @@ function decide({
   });
 }
 
-function reasonFor(decisions, key) {
+function reasonFor(
+  decisions: SweepDecision[],
+  key: string,
+): SweepReason | undefined {
   return decisions.find((decision) => decision.key === key)?.reason;
 }
 

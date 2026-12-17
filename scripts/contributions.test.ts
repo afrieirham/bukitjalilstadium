@@ -4,9 +4,10 @@ import {
   creditedContributors,
   photosBySection,
   populatedSections,
+  type Contribution,
 } from "../app/lib/contributions.ts";
 
-function contribution(submissionId, section) {
+function contribution(submissionId: string, section: string): Contribution {
   return {
     submissionId,
     section,
@@ -49,7 +50,12 @@ test("populated Sections are the ones with at least one photo", () => {
   expect(populated.has("101")).toBe(false);
 });
 
-function credited(submissionId, section, name, href = null) {
+function credited(
+  submissionId: string,
+  section: string,
+  name: string,
+  href: string | null = null,
+): Contribution {
   return {
     ...contribution(submissionId, section),
     contributor: { name, href },
@@ -81,7 +87,10 @@ test("a Contributor keeps a link when they gave one", () => {
     credited("b", "116", "Anon"),
   ]);
   const hrefs = Object.fromEntries(
-    credits.map((credit) => [credit.name, credit.href]),
+    credits.map((credit): [string, string | null] => [
+      credit.name,
+      credit.href,
+    ]),
   );
 
   expect(hrefs["@violetzero_94"]).toBe("https://www.tiktok.com/@violetzero_94");

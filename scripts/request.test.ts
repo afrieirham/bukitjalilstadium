@@ -1,13 +1,24 @@
 import { expect, test } from "vitest";
 
-import { readJsonObject } from "../functions/lib/request.ts";
+import {
+  readJsonObject,
+  type JsonObjectReadResult,
+} from "../functions/lib/request.ts";
 
-function post(body, headers = {}) {
+function post(body: string, headers: Record<string, string> = {}): Request {
   return new Request("https://example.test/api", {
     method: "POST",
     body,
     headers,
   });
+}
+
+function expectRejected(
+  result: JsonObjectReadResult,
+): Extract<JsonObjectReadResult, { ok: false }> {
+  expect(result.ok).toBe(false);
+  if (result.ok) throw new Error("Expected readJsonObject to reject");
+  return result;
 }
 
 test("reads a JSON object", async () => {
@@ -22,23 +33,26 @@ test("reads a JSON object", async () => {
 });
 
 test("reports malformed JSON as a 400 rather than throwing", async () => {
-  const result = await readJsonObject(post("{not json"), { maxBytes: 1024 });
+  const result = expectRejected(
+    await readJsonObject(post("{not json"), { maxBytes: 1024 }),
+  );
 
-  expect(result.ok).toBe(false);
   expect(result.status).toBe(400);
 });
 
 test("rejects arrays, null and primitives", async () => {
   for (const body of ["[]", "null", '"text"', "42"]) {
-    const result = await readJsonObject(post(body), { maxBytes: 1024 });
-    expect(result.ok, body).toBe(false);
+    const result = expectRejected(
+      await readJsonObject(post(body), { maxBytes: 1024 }),
+    );
     expect(result.status, body).toBe(400);
   }
 });
 
 test("empty bodies are optional only when allowed", async () => {
-  const required = await readJsonObject(post(""), { maxBytes: 1024 });
-  expect(required.ok).toBe(false);
+  const required = expectRejected(
+    await readJsonObject(post(""), { maxBytes: 1024 }),
+  );
   expect(required.status).toBe(400);
 
   const optional = await readJsonObject(post(""), {
@@ -49,20 +63,21 @@ test("empty bodies are optional only when allowed", async () => {
 });
 
 test("rejects an oversized declared body without reading it", async () => {
-  const result = await readJsonObject(
-    post("{}", { "content-length": "2048" }),
-    { maxBytes: 1024 },
+  const result = expectRejected(
+    await readJsonObject(post("{}", { "content-length": "2048" }), {
+      maxBytes: 1024,
+    }),
   );
 
-  expect(result.ok).toBe(false);
   expect(result.status).toBe(413);
 });
 
 test("rejects an oversized streamed body", async () => {
-  const result = await readJsonObject(post("x".repeat(2048)), {
-    maxBytes: 1024,
-  });
+  const result = expectRejected(
+    await readJsonObject(post("x".repeat(2048)), {
+      maxBytes: 1024,
+    }),
+  );
 
-  expect(result.ok).toBe(false);
   expect(result.status).toBe(413);
 });

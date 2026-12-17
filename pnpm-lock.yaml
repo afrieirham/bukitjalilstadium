@@ -261,6 +261,9 @@ importers:
       globals:
         specifier: ^17.7.0
         version: 17.15.0
+      jiti:
+        specifier: ^2.7.0
+        version: 2.7.0
       prettier:
         specifier: ^3.9.5
         version: 3.10.3

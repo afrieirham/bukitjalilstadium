@@ -10,6 +10,6 @@ export default defineConfig({
   },
   test: {
     environment: "node",
-    include: ["scripts/**/*.test.{mjs,js,ts}"],
+    include: ["scripts/**/*.test.ts"],
   },
 });
