@@ -1,0 +1,11 @@
+allowBuilds:
+  esbuild: true
+  workerd: true
+minimumReleaseAgeExclude:
+  - "@cloudflare/workers-utils@0.66.0"
+  - "@react-router/dev@8.5.5"
+  - "@react-router/node@8.5.5"
+  - isbot@5.2.6
+  - miniflare@5.20261210.1
+  - react-router@8.5.5
+  - wrangler@4.175.0

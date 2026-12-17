@@ -2,6 +2,7 @@
   "name": "watermark",
   "private": true,
   "type": "module",
+  "packageManager": "pnpm@12.29.0",
   "description": "Publish-time watermarking for new Contribution photos. Kept out of the app's package.json so sharp's native binary never enters the Pages build.",
   "scripts": {
     "start": "node watermark.mjs"

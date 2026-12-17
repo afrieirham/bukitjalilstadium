@@ -90,42 +90,50 @@ tools/watermark/          isolated sharp/AWS SDK watermarking tool
 docs/adr/                 architecture decision records
 wrangler.jsonc            Pages project config: R2/KV bindings and public vars
 package.json              app scripts and dependencies (repo root)
+pnpm-lock.yaml            root pnpm lockfile
+pnpm-workspace.yaml       pnpm build-script approvals and supply-chain policy config
+tools/watermark/pnpm-lock.yaml    isolated watermark tool lockfile
+tools/watermark/pnpm-workspace.yaml  pnpm policy config for the watermark tool
 ```
 
 ## Local development
 
-Requirements: Node.js 22 or newer and npm.
+Requirements: Node.js 22 or newer and pnpm 12.29.0. The version is pinned in
+both `package.json` files via `packageManager`; enable Corepack where available
+(`corepack enable`) or install that pnpm version directly.
 
 ```bash
-npm ci
-npm run dev
+pnpm install --frozen-lockfile
+pnpm run dev
 ```
 
-The dev server runs at `http://localhost:5173`. Use `npm run dev:host` to expose
-it on the local network. The Vite dev server serves the static app; to exercise
-Pages Functions locally, build the site and run it with Wrangler using a
-git-ignored `.dev.vars` file for secrets, or test the Functions directly through
-the handler modules and scripts.
+The dev server runs at `http://localhost:5173`. Use `pnpm run dev:host` to
+expose it on the local network. The Vite dev server serves the static app; to
+exercise Pages Functions locally, build the site and run it with Wrangler using
+a git-ignored `.dev.vars` file for secrets, or test the Functions directly
+through the handler modules and scripts.
 
 ### Scripts
 
-| Command             | Purpose                                                                                                            |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `npm run dev`       | Start the React Router dev server with HMR                                                                         |
-| `npm run dev:host`  | Same, bound to the local network                                                                                   |
-| `npm run build`     | Prerender the site, flatten routes, generate the referenced-photos manifest and sitemap                            |
-| `npm run lint`      | Run ESLint                                                                                                         |
-| `npm run typecheck` | Generate React Router route types and run `tsc`                                                                    |
-| `npm test`          | Run the Node test suite in `scripts/` (unit tests for validation, sweep, images, rate limit, watermark plan, etc.) |
-| `npm run format`    | Format with Prettier                                                                                               |
+| Command              | Purpose                                                                                                            |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `pnpm run dev`       | Start the React Router dev server with HMR                                                                         |
+| `pnpm run dev:host`  | Same, bound to the local network                                                                                   |
+| `pnpm run build`     | Prerender the site, flatten routes, generate the referenced-photos manifest and sitemap                            |
+| `pnpm run lint`      | Run ESLint                                                                                                         |
+| `pnpm run typecheck` | Generate React Router route types and run `tsc`                                                                    |
+| `pnpm test`          | Run the Node test suite in `scripts/` (unit tests for validation, sweep, images, rate limit, watermark plan, etc.) |
+| `pnpm run format`    | Format with Prettier                                                                                               |
+| `pnpm audit`         | Audit dependencies for known vulnerabilities                                                                       |
 
 Watermark tool checks (separate install so `sharp` never enters the Pages
 build):
 
 ```bash
 cd tools/watermark
-npm ci
-node -e "import('sharp').then(async ({default: sharp}) => console.log(sharp.versions.sharp)); import('@aws-sdk/client-s3').then(m => console.log(typeof m.S3Client))"
+pnpm install --frozen-lockfile
+pnpm audit
+pnpm exec node --input-type=module -e "import sharp from 'sharp'; import { S3Client } from '@aws-sdk/client-s3'; console.log('sharp', sharp.versions.sharp, 'S3Client', typeof S3Client)"
 ```
 
 ### Build verification
@@ -177,10 +185,13 @@ Cloudflare Pages settings:
 
 - **Root directory:** repository root (`/`) — the app is no longer in a
   subdirectory.
-- **Build command:** `npm ci && npm run build`
+- **Build command:** `pnpm install --frozen-lockfile && pnpm run build`
 - **Build output directory:** `build/client`
 - **Project config:** `wrangler.jsonc` (bindings and vars are committed; only
   secrets are set in the dashboard).
+- **pnpm version:** if the Pages build image does not pick up the pinned
+  `packageManager` field, set the `PNPM_VERSION` environment variable to
+  `12.29.0` in the Pages project settings.
 
 Merging a Contribution pull request to `main` triggers a Pages rebuild, which
 includes the new JSON records and regenerates the referenced-photo manifest and
@@ -234,13 +245,14 @@ triage; it never acts on them.
 ## Watermarking and analytics
 
 - **Watermarking:** `.github/workflows/watermark.yml` runs on pushes to `main`
-  that touch `data/contributions/**`. It collects newly added/changed
-  Contribution JSON files, filters to new `pending/` photo keys, archives each
-  pristine original to `R2_ORIGINALS_BUCKET`, composites the outlined
-  `BUKITJALILSTADIUM.COM` tile with `sharp`, and writes the marked image back
-  to the same R2 key with immutable cache headers and a `watermarked: v1`
-  metadata marker for idempotent re-runs. Legacy `seats/*` photos are never
-  touched.
+  that touch `data/contributions/**`. It installs pnpm 12.29.0 with
+  `pnpm/action-setup`, runs `pnpm install --frozen-lockfile` in
+  `tools/watermark`, collects newly added/changed Contribution JSON files,
+  filters to new `pending/` photo keys, archives each pristine original to
+  `R2_ORIGINALS_BUCKET`, composites the outlined `BUKITJALILSTADIUM.COM` tile
+  with `sharp`, and writes the marked image back to the same R2 key with
+  immutable cache headers and a `watermarked: v1` metadata marker for
+  idempotent re-runs. Legacy `seats/*` photos are never touched.
 - **Analytics:** Cloudflare Web Analytics is enabled on the Pages project and
   injects its beacon on production only. Umami (`analytics.afrieirham.com`) is
   loaded by `app/components/widget/analytics.tsx` after hydration and only on
@@ -281,17 +293,18 @@ Security controls in place:
   credentials. Only public identifiers (site key, bucket/namespace IDs, repo
   name) are committed.
 
-Dependency audit status (2026-12-17): `npm audit` reports **0 vulnerabilities**
+Dependency audit status (2026-12-17): `pnpm audit` reports **0 vulnerabilities**
 at the repository root and **0 vulnerabilities** in `tools/watermark/` (down
 from 41 — 3 critical, 20 high, 18 moderate — and 2 — 1 high, 1 moderate —
 respectively). Key updates include React Router 8.5.5, Vite 8.4.4, Wrangler
 4.175.0, Tailwind CSS 4.3.5, ESLint 10.17.0, typescript-eslint 8.76.0, shadcn
 4.24.1 (with patched `zod`/`ts-morph`), `sharp` 0.35.6 in the watermark tool,
-and `@aws-sdk/client-s3` 3.1192.0.
+and `@aws-sdk/client-s3` 3.1192.0. Dependencies are managed with pnpm 12.29.0
+and frozen lockfiles at the root and in `tools/watermark`.
 
 Run the audit locally with:
 
 ```bash
-npm audit
-cd tools/watermark && npm audit
+pnpm audit
+cd tools/watermark && pnpm audit
 ```
