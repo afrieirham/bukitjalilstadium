@@ -15,7 +15,9 @@ export interface PhotoBucket {
   put(
     key: string,
     value: Uint8Array,
-    options?: { httpMetadata?: { contentType?: string; cacheControl?: string } },
+    options?: {
+      httpMetadata?: { contentType?: string; cacheControl?: string };
+    },
   ): Promise<unknown>;
   head(key: string): Promise<unknown>;
   list(options: {
@@ -28,7 +30,11 @@ export interface PhotoBucket {
 
 export interface CounterNamespace {
   get(key: string): Promise<string | null>;
-  put(key: string, value: string, options?: { expirationTtl?: number }): Promise<void>;
+  put(
+    key: string,
+    value: string,
+    options?: { expirationTtl?: number },
+  ): Promise<void>;
 }
 
 export interface Env {
@@ -53,7 +59,11 @@ export interface PagesContext {
 export function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { "content-type": "application/json; charset=utf-8" },
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff",
+    },
   });
 }
 

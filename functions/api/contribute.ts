@@ -7,15 +7,14 @@ import {
   type ValidatedSubmission,
 } from "../../app/lib/submission.ts";
 import { openContributionPullRequest } from "../lib/github.ts";
+import { inlineCode } from "../lib/markdown.ts";
 import { withinRateLimit } from "../lib/rate-limit.ts";
-import {
-  json,
-  missingConfiguration,
-  type PagesContext,
-} from "../lib/types.ts";
+import { readJsonObject } from "../lib/request.ts";
 import { verifyTurnstile } from "../lib/turnstile.ts";
+import { json, missingConfiguration, type PagesContext } from "../lib/types.ts";
 
 const SUBMISSIONS_PER_HOUR = 5;
+const MAX_SUBMISSION_BODY_BYTES = 32 * 1024;
 const sectionIds = sections.map((section) => section.id);
 
 export const onRequestPost = async ({
@@ -36,15 +35,27 @@ export const onRequestPost = async ({
       windowSeconds: 3600,
     }))
   ) {
-    return json({ error: "Too many submissions from here. Try again later." }, 429);
+    return json(
+      { error: "Too many submissions from here. Try again later." },
+      429,
+    );
   }
 
-  const payload = (await request.json()) as Record<string, unknown>;
-  const token = typeof payload.turnstileToken === "string" ? payload.turnstileToken : "";
+  const body = await readJsonObject(request, {
+    maxBytes: MAX_SUBMISSION_BODY_BYTES,
+  });
+  if (!body.ok) return json({ error: body.error }, body.status);
+
+  const payload = body.value;
+  const token =
+    typeof payload.turnstileToken === "string" ? payload.turnstileToken : "";
 
   if (!(await verifyTurnstile(env.TURNSTILE_SECRET, token, source))) {
     return json(
-      { error: "We could not confirm you are human. Reload the page and try again." },
+      {
+        error:
+          "We could not confirm you are human. Reload the page and try again.",
+      },
       403,
     );
   }
@@ -68,7 +79,12 @@ export const onRequestPost = async ({
   for (const key of submission.photos) {
     if (!(await env.BUCKET.head(key))) {
       return json(
-        { errors: { photos: "A photo did not upload correctly. Remove it and try again." } },
+        {
+          errors: {
+            photos:
+              "A photo did not upload correctly. Remove it and try again.",
+          },
+        },
         422,
       );
     }
@@ -92,13 +108,16 @@ export const onRequestPost = async ({
   } catch (error) {
     console.error("contribute: could not open the pull request", error);
     return json(
-      { error: "We could not file your contribution for review. Please try again." },
+      {
+        error:
+          "We could not file your contribution for review. Please try again.",
+      },
       502,
     );
   }
 };
 
-function pullRequestBody(
+export function pullRequestBody(
   submission: ValidatedSubmission,
   submissionId: string,
 ): string {
@@ -107,12 +126,14 @@ function pullRequestBody(
     .join("\n");
 
   const details = [
-    submission.date ? `- Date: ${submission.date}` : null,
-    submission.row ? `- Row: ${submission.row}` : null,
-    submission.seat ? `- Seat: ${submission.seat}` : null,
+    submission.date ? `- Date: ${inlineCode(submission.date)}` : null,
+    submission.row ? `- Row: ${inlineCode(submission.row)}` : null,
+    submission.seat ? `- Seat: ${inlineCode(submission.seat)}` : null,
     submission.contributor
-      ? `- Contributor: ${submission.contributor.name}${
-          submission.contributor.href ? ` (${submission.contributor.href})` : ""
+      ? `- Contributor: ${inlineCode(submission.contributor.name)}${
+          submission.contributor.href
+            ? ` (${inlineCode(submission.contributor.href)})`
+            : ""
         }`
       : "- Contributor: anonymous",
   ]
@@ -126,7 +147,7 @@ function pullRequestBody(
     photos,
     "",
     details,
-    submission.caption ? `\n> ${submission.caption}` : "",
+    submission.caption ? `\n> ${inlineCode(submission.caption)}` : "",
     "",
     "Delete a photo's file to reject it, then squash-merge to publish the rest.",
   ].join("\n");
@@ -137,5 +158,7 @@ function string(value: unknown): string {
 }
 
 function array(value: unknown): string[] {
-  return Array.isArray(value) ? value.filter((item) => typeof item === "string") : [];
+  return Array.isArray(value)
+    ? value.filter((item) => typeof item === "string")
+    : [];
 }

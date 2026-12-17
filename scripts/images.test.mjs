@@ -101,8 +101,20 @@ test("drops the PNG chunk that carries location data but keeps the rest", () => 
 });
 
 test("keeps the PNG signature intact", () => {
-  const original = bytes(pngSignature(), pngChunk("IHDR", [1]), pngChunk("IEND", []));
+  const original = bytes(
+    pngSignature(),
+    pngChunk("IHDR", [1]),
+    pngChunk("IEND", []),
+  );
   const stripped = stripLocationMetadata(original, "png");
 
   assert.deepEqual([...stripped.subarray(0, 8)], pngSignature());
+});
+
+test("returns a malformed PNG with an oversized chunk length untouched", () => {
+  const oversized = [0x80, 0x00, 0x00, 0x00];
+  const original = bytes(pngSignature(), oversized, [0x49, 0x48, 0x44, 0x52]);
+  const stripped = stripLocationMetadata(original, "png");
+
+  assert.deepEqual([...stripped], [...original]);
 });

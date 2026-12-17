@@ -6,13 +6,16 @@ import type { PagesContext } from "../lib/types.ts";
  * project configured by wrangler.jsonc cannot take plain variables from the
  * dashboard, and there is nothing secret about a Turnstile site key.
  */
-export const onRequestGet = async ({ env }: PagesContext): Promise<Response> => {
+export const onRequestGet = async ({
+  env,
+}: PagesContext): Promise<Response> => {
   return new Response(
     JSON.stringify({ turnstileSiteKey: env.TURNSTILE_SITE_KEY ?? null }),
     {
       headers: {
         "content-type": "application/json; charset=utf-8",
         "cache-control": "public, max-age=300",
+        "x-content-type-options": "nosniff",
       },
     },
   );

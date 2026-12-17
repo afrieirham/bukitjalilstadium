@@ -1,106 +1,310 @@
-# Welcome to React Router!
+# Bukit Jalil Stadium — Seat Views
 
-A modern, production-ready template for building full-stack React applications using React Router.
+[bukitjalilstadium.com](https://bukitjalilstadium.com)
 
-[![Open in StackBlitz](https://developer.stackblitz.com/img/open_in_stackblitz.svg)](https://stackblitz.com/github/remix-run/react-router-templates/tree/main/default)
+A crowd-sourced reference of real seat views inside **Bukit Jalil National
+Stadium (TM Stadium Nasional)** in Kuala Lumpur. Fans share photos from the
+Section they sat in, and every Contribution is reviewed by hand before it
+appears on the site, so the next fan can see what the pitch or stage actually
+looks like from a seat before buying a ticket.
+
+The site covers one Stadium and its 104 Sections across Levels 1–3, with no
+accounts, no database, and no server at runtime for the public pages.
 
 ## Features
 
-- 🚀 Static prerendering (no server at runtime)
-- ⚡️ Hot Module Replacement (HMR)
-- 📦 Asset bundling and optimization
-- 🔄 Data loading and mutations
-- 🔒 TypeScript by default
-- 🎉 TailwindCSS for styling
-- 📖 [React Router docs](https://reactrouter.com/)
+- **Interactive seat map** — an SVG plan of every Section with zoom, pan,
+  level filters, Section search, keyboard navigation, and a mobile Sections
+  sheet.
+- **Section pages** — a gallery of real fan photos for each Section, with a
+  full-size lightbox (zoom, pan, keyboard controls, and photo credits).
+- **Contribution form** — upload up to six JPEG/PNG photos (10 MB each), add
+  seat details and an optional credit, and submit for review without creating
+  an account. Photos are checked, stripped of location metadata, and uploaded
+  directly to R2.
+- **GitHub pull request moderation** — each submission becomes one pull request
+  with one JSON file per photo. Merging publishes, deleting files rejects
+  individual photos, and closing rejects the submission.
+- **Publish-time watermarking** — a GitHub Action composites a tiled
+  `BUKITJALILSTADIUM.COM` wordmark onto new photos when a Contribution merges,
+  while keeping a pristine copy in a private originals bucket.
+- **Static, search-friendly pages** — every page is prerendered with slashless
+  URLs, sitemap, robots.txt, canonical metadata, and JSON-LD structured data.
+- **Privacy-conscious analytics** — Cloudflare Web Analytics on the Pages
+  project and self-hosted Umami loaded only on the production domain after
+  hydration; preview deployments stay out of analytics.
 
-## Getting Started
+## Architecture and tech stack
 
-### Installation
+| Area           | Implementation                                                                                             |
+| -------------- | ---------------------------------------------------------------------------------------------------------- |
+| Frontend       | React 19, React Router 8 (static prerender, `ssr: false`), TypeScript, Vite 8, Tailwind CSS 4              |
+| UI             | Base UI components, Hugeicons, shadcn-style primitives, self-hosted Inter via `@fontsource-variable/inter` |
+| Hosting        | Cloudflare Pages, static output in `build/client`, Functions only under `/api/*`                           |
+| Dynamic APIs   | Cloudflare Pages Functions in `functions/api/`                                                             |
+| Photo storage  | Cloudflare R2 bucket bound as `BUCKET`, served from `https://storage.bukitjalilstadium.com`                |
+| Rate limiting  | Cloudflare KV namespace bound as `RATE_LIMIT`, fixed-window counters per visitor IP                        |
+| Bot protection | Cloudflare Turnstile (`/api/config` serves the public site key; the secret stays server-side)              |
+| Moderation     | GitHub API opens pull requests against `main`; merging triggers a Pages rebuild                            |
+| Watermarking   | GitHub Actions + `tools/watermark/` (`sharp` + `@aws-sdk/client-s3` against R2's S3 API)                   |
+| Analytics      | Cloudflare Web Analytics (dashboard-injected) and self-hosted Umami (live host only)                       |
 
-Install the dependencies:
+### How the pieces fit together
 
-```bash
-npm install
+- **Static site:** `react-router build` prerenders the home page, `/404`,
+  `/contribute`, and all 104 Section pages. Build steps flatten directory-style
+  output to `/<section>.html` so `/201A-B` remains the canonical slashless URL,
+  generate `referenced-photos.json` from committed Contributions, and write
+  `sitemap.xml`.
+- **Pages Functions:** `public/_routes.json` sends only `/api/*` to Functions:
+  - `GET /api/config` — returns the public Turnstile site key.
+  - `POST /api/photos` — validates Turnstile, rate-limits by IP, checks size
+    and JPEG/PNG magic bytes, strips EXIF/location metadata, and stores the
+    photo under `pending/<uuid>.<ext>` in R2 with `Cache-Control: no-store`.
+  - `POST /api/contribute` — validates Turnstile and fields, confirms the
+    uploaded keys exist, and opens one GitHub pull request with the
+    Contribution JSON files.
+  - `POST /api/cleanup` — bearer-authenticated maintenance sweep for rejected
+    or abandoned `pending/` photos (dry run unless `{"apply": true}`).
+- **Repository as source of truth:** approved Contributions are committed JSON
+  files in `data/contributions/` (one file per photo). Photo binaries stay in
+  R2. There is no database or admin UI.
+
+## Repository structure
+
+The app lives at the repository root.
+
+```text
+app/                      React Router app (routes, components, hooks, lib, data)
+  routes/                 home, section, contribute, not-found
+  components/             core UI primitives and widget components
+  lib/                    shared submission validation, sections, analytics, theme, URLs
+  data/contributions.ts   eager import of committed Contribution JSON records
+functions/
+  api/                    Pages Functions endpoints (config, photos, contribute, cleanup)
+  lib/                    GitHub, image sanitising, rate limit, Turnstile, sweep, helpers
+data/contributions/       committed moderation records (one JSON per photo)
+public/                   static assets: logo, social image, robots.txt, _routes.json, _headers
+scripts/                  tests, build helpers, credential/cutover wizards
+tools/watermark/          isolated sharp/AWS SDK watermarking tool
+docs/adr/                 architecture decision records
+wrangler.jsonc            Pages project config: R2/KV bindings and public vars
+package.json              app scripts and dependencies (repo root)
+pnpm-lock.yaml            root pnpm lockfile
+pnpm-workspace.yaml       pnpm build-script approvals and supply-chain policy config
+tools/watermark/pnpm-lock.yaml    isolated watermark tool lockfile
+tools/watermark/pnpm-workspace.yaml  pnpm policy config for the watermark tool
 ```
 
-### Development
+## Local development
 
-Start the development server with HMR:
-
-```bash
-npm run dev
-```
-
-Your application will be available at `http://localhost:5173`.
-
-## Building for Production
-
-Create a production build:
+Requirements: Node.js 22 or newer and pnpm 12.29.0. The version is pinned in
+both `package.json` files via `packageManager`; enable Corepack where available
+(`corepack enable`) or install that pnpm version directly.
 
 ```bash
-npm run build
+pnpm install --frozen-lockfile
+pnpm run dev
 ```
+
+The dev server runs at `http://localhost:5173`. Use `pnpm run dev:host` to
+expose it on the local network. The Vite dev server serves the static app; to
+exercise Pages Functions locally, build the site and run it with Wrangler using
+a git-ignored `.dev.vars` file for secrets, or test the Functions directly
+through the handler modules and scripts.
+
+### Scripts
+
+| Command              | Purpose                                                                                                            |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `pnpm run dev`       | Start the React Router dev server with HMR                                                                         |
+| `pnpm run dev:host`  | Same, bound to the local network                                                                                   |
+| `pnpm run build`     | Prerender the site, flatten routes, generate the referenced-photos manifest and sitemap                            |
+| `pnpm run lint`      | Run ESLint                                                                                                         |
+| `pnpm run typecheck` | Generate React Router route types and run `tsc`                                                                    |
+| `pnpm test`          | Run the Node test suite in `scripts/` (unit tests for validation, sweep, images, rate limit, watermark plan, etc.) |
+| `pnpm run format`    | Format with Prettier                                                                                               |
+| `pnpm audit`         | Audit dependencies for known vulnerabilities                                                                       |
+
+Watermark tool checks (separate install so `sharp` never enters the Pages
+build):
+
+```bash
+cd tools/watermark
+pnpm install --frozen-lockfile
+pnpm audit
+pnpm exec node --input-type=module -e "import sharp from 'sharp'; import { S3Client } from '@aws-sdk/client-s3'; console.log('sharp', sharp.versions.sharp, 'S3Client', typeof S3Client)"
+```
+
+### Build verification
+
+A normal build logs the flattened client output and generates:
+
+- `build/client/referenced-photos.json` — every photo key referenced by the
+  committed Contributions.
+- `build/client/sitemap.xml` — home page and every built Section page (excluding
+  `404`, `contribute`, and fallback files).
+- `build/client/_headers` — static security headers copied from `public/`.
+
+## Configuration and secrets
+
+`wrangler.jsonc` is the source of truth for the Cloudflare Pages project. It
+declares the Pages output directory, compatibility date, R2 bucket binding
+`BUCKET`, KV namespace binding `RATE_LIMIT`, and public vars including
+`GITHUB_REPO` (`afrieirham/bukitjalilstadium`) and `TURNSTILE_SITE_KEY`. Only
+Secrets should be managed in the Cloudflare dashboard.
+
+Local secrets go in `.dev.vars`, which is git-ignored. Never commit `.dev.vars`,
+tokens, or secret keys.
+
+| Name                   | Where it lives                      | Purpose                                                              |
+| ---------------------- | ----------------------------------- | -------------------------------------------------------------------- |
+| `BUCKET`               | `wrangler.jsonc` binding            | R2 bucket for pending and published photos                           |
+| `RATE_LIMIT`           | `wrangler.jsonc` binding            | KV namespace for fixed-window rate counters                          |
+| `GITHUB_REPO`          | `wrangler.jsonc` var                | Repository that receives Contribution pull requests                  |
+| `TURNSTILE_SITE_KEY`   | `wrangler.jsonc` var (public)       | Public Turnstile site key served by `/api/config`                    |
+| `TURNSTILE_SECRET`     | Pages Secret / `.dev.vars`          | Server-side Turnstile siteverify secret                              |
+| `GITHUB_TOKEN`         | Pages Secret / `.dev.vars`          | Fine-grained GitHub token for opening PRs and authenticating cleanup |
+| `GITHUB_API`           | Optional environment override       | Defaults to `https://api.github.com`; useful for stubs/tests         |
+| `R2_ACCOUNT_ID`        | GitHub Actions secret / `.dev.vars` | Cloudflare account ID for the watermark Action                       |
+| `R2_ACCESS_KEY_ID`     | GitHub Actions secret / `.dev.vars` | R2 S3 API access key                                                 |
+| `R2_SECRET_ACCESS_KEY` | GitHub Actions secret / `.dev.vars` | R2 S3 API secret                                                     |
+| `R2_BUCKET`            | GitHub Actions secret / `.dev.vars` | Public photos bucket for watermarking                                |
+| `R2_ORIGINALS_BUCKET`  | GitHub Actions secret / `.dev.vars` | Private bucket for pristine originals                                |
+
+Interactive wizards help set these up without hand-editing secret values:
+`scripts/setup-contribute-credentials.sh` (Turnstile, R2, KV, GitHub token,
+Pages secrets, `wrangler.jsonc`, `.dev.vars`) and
+`scripts/setup-watermark-credentials.sh` (R2 S3 token, buckets, GitHub Actions
+secrets). `scripts/cutover-to-custom-domain.sh` walks through the custom-domain
+cutover.
 
 ## Deployment
 
-The app builds to a static site. No server runs at runtime.
+Cloudflare Pages settings:
+
+- **Root directory:** repository root (`/`) — the app is no longer in a
+  subdirectory.
+- **Build command:** `pnpm install --frozen-lockfile && pnpm run build`
+- **Build output directory:** `build/client`
+- **Project config:** `wrangler.jsonc` (bindings and vars are committed; only
+  secrets are set in the dashboard).
+- **pnpm version:** if the Pages build image does not pick up the pinned
+  `packageManager` field, set the `PNPM_VERSION` environment variable to
+  `12.29.0` in the Pages project settings.
+
+Merging a Contribution pull request to `main` triggers a Pages rebuild, which
+includes the new JSON records and regenerates the referenced-photo manifest and
+sitemap. All public routes are prerendered static assets; only `/api/*` is
+dynamic.
+
+## Contributing and moderation
+
+1. A fan opens `/contribute`, chooses a Section, adds up to six JPEG/PNG photos
+   (10 MB each), and submits. Each photo is uploaded to `/api/photos` with a
+   Turnstile token; the server validates and sanitises it before writing it to
+   `pending/` in R2.
+2. The form posts the uploaded keys and typed fields to `/api/contribute`. The
+   server revalidates Section, fields, photo keys, and Turnstile, confirms the
+   pending objects exist, and opens one pull request containing one JSON file
+   per photo under `data/contributions/<submissionId>/`.
+3. The moderator reviews the pull request and its preview links:
+   - **Publish all of it:** squash-merge the pull request. The merge triggers a
+     rebuild, and the photos appear on the Section page and in photo credits.
+   - **Publish some of it:** delete the JSON files for the photos to reject,
+     then squash-merge. Deleting a file rejects that photo.
+   - **Reject all of it:** close the pull request without merging.
+4. The pull request and its merge history are the audit trail. Rejected photos
+   remain in R2 until the cleanup endpoint sweeps them.
+
+### Cleanup sweep
+
+`POST /api/cleanup` is authenticated with `Authorization: Bearer $GITHUB_TOKEN`
+and defaults to a dry run. Pass `{"apply": true}` to delete eligible pending
+photos.
 
 ```bash
-npm run build
-```
-
-The build prerenders every route, then flattens each route directory to its
-sibling `.html` file so that `/201A-B` stays the canonical slashless URL.
-Deploy the `build/client` directory.
-
-On Cloudflare Pages, leave the root directory at the repository root (empty or
-`/`), set the build command to `npm ci && npm run build`, and the build output
-directory to `build/client`.
-Merging a Contribution pull request triggers a rebuild.
-
-## Moderating Contributions
-
-Each Contribution arrives as a pull request holding one JSON file per photo.
-
-- **Publish all of it**: squash-merge the pull request. The merge triggers a rebuild, and the photos appear on their Section page and in the contributors list.
-- **Publish some of it**: delete the files for the photos you do not want, then squash-merge. Deleting a file rejects that photo.
-- **Reject all of it**: close the pull request without merging.
-
-The merge is the audit trail: the accepted files are the record of what was published, and the pull request keeps the rejected ones. GitHub's pull request notifications are the alert that something is waiting for review.
-
-Rejected photos stay in the bucket until they are swept up:
-
-```bash
-curl -sS -X POST https://bukitjalilstadium-1ms.pages.dev/api/cleanup \
+curl -sS -X POST https://bukitjalilstadium.com/api/cleanup \
   -H "authorization: Bearer $GITHUB_TOKEN" \
   -H "content-type: application/json" \
   -d '{"olderThanDays": 30}'
 ```
 
-It is a dry run unless you pass `{"apply": true}`. The pull request is the decision:
+The pull request decides each pending photo's fate:
 
-| The submission's pull request | Its photos |
-| --- | --- |
-| **Open** | kept, however long they have waited |
-| **Closed without merging** | deleted — that is a rejection |
-| **Merged** | the ones the Contribution publishes are kept; the ones you removed from the pull request are deleted |
+| Submission pull request         | Pending photos                                                                        |
+| ------------------------------- | ------------------------------------------------------------------------------------- |
+| Open                            | Kept, however old                                                                     |
+| Closed without merging          | Deleted (rejected)                                                                    |
+| Merged                          | Published photos kept; photos removed from the PR deleted after a deploy grace period |
+| No pull request knows the photo | Deleted once older than `olderThanDays` (default 30)                                  |
 
-A photo that no pull request knows about — someone uploaded and never submitted — is the only case decided by age, and that is what `olderThanDays` is for (default 30).
+`staleAfterDays` (default 14) reports open submissions waiting too long for
+triage; it never acts on them.
 
-Because an open pull request protects its photos indefinitely, nothing is ever deleted out from under a submission you have not decided on. The trade-off is moderation debt, so the response also lists submissions that have been waiting longer than `staleAfterDays` (default 14), for you to triage. It reports them; it never acts on them.
+## Watermarking and analytics
 
-## Analytics
+- **Watermarking:** `.github/workflows/watermark.yml` runs on pushes to `main`
+  that touch `data/contributions/**`. It installs pnpm 12.29.0 with
+  `pnpm/action-setup`, runs `pnpm install --frozen-lockfile` in
+  `tools/watermark`, collects newly added/changed Contribution JSON files,
+  filters to new `pending/` photo keys, archives each pristine original to
+  `R2_ORIGINALS_BUCKET`, composites the outlined `BUKITJALILSTADIUM.COM` tile
+  with `sharp`, and writes the marked image back to the same R2 key with
+  immutable cache headers and a `watermarked: v1` metadata marker for
+  idempotent re-runs. Legacy `seats/*` photos are never touched.
+- **Analytics:** Cloudflare Web Analytics is enabled on the Pages project and
+  injects its beacon on production only. Umami (`analytics.afrieirham.com`) is
+  loaded by `app/components/widget/analytics.tsx` after hydration and only on
+  `bukitjalilstadium.com` / `www.bukitjalilstadium.com`, so preview deployments
+  and lookalike hosts never report.
 
-Two trackers, both non-blocking, and neither reports from a preview deployment.
+## Security
 
-- **Cloudflare Web Analytics** is enabled on the Pages project rather than in code, and Cloudflare injects its beacon. It only reports the production domain, so previews stay out of it.
-- **Umami** is self-hosted, and `Analytics` in the root layout loads it after hydration on the live host only. It is added by script rather than rendered into the markup because the same prerendered HTML is served by preview deployments, where it should not report.
+Security controls in place:
 
-## Styling
+- **Request validation:** `/api/contribute` and `/api/cleanup` reject malformed
+  JSON, non-object bodies, and oversized request bodies with 400/413 responses
+  instead of throwing 500s; `/api/photos` rejects malformed multipart bodies and
+  oversized uploads. Contribution fields have explicit length limits
+  (caption 280, name 60, row/seat 20, contributor link 500) and only
+  `http:`/`https:` contributor links are accepted and rendered as anchors.
+- **Abuse and cost controls:** Turnstile is verified server-side before any R2
+  write or GitHub PR; tokens are length-bounded. KV rate limits apply per
+  visitor IP (20 uploads/hour, 5 submissions/hour). Photos are limited to 6 per
+  submission and 10 MB each, checked by magic bytes, and JPEG EXIF/PNG `eXIf`
+  metadata is stripped to remove GPS/location data. Cleanup requires a
+  constant-time bearer-token check and reports stale submissions without acting
+  on them.
+- **Output and PR safety:** React escapes rendered text; external contributor
+  links are protocol-filtered; untrusted values in GitHub PR bodies are wrapped
+  in length-safe inline code spans so markdown/HTML/mentions cannot be injected
+  into the moderation review. JSON-LD is generated from static/known data.
+- **Headers:** `public/_headers` sets `X-Content-Type-Options: nosniff`,
+  `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy`,
+  `X-Frame-Options: DENY`, `Content-Security-Policy: frame-ancestors 'none'`,
+  and HSTS. API JSON responses set `Cache-Control: no-store` and
+  `X-Content-Type-Options: nosniff` where appropriate. A restrictive
+  script/style CSP is intentionally not set so Turnstile, Cloudflare Web
+  Analytics, Umami, and the inline theme bootstrap continue to work.
+- **Secrets and workflow hygiene:** secret values live only in Cloudflare
+  Secrets, `.dev.vars` (ignored), and GitHub Actions secrets; the watermark
+  workflow uses `permissions: contents: read` and does not persist checkout
+  credentials. Only public identifiers (site key, bucket/namespace IDs, repo
+  name) are committed.
 
-This template comes with [Tailwind CSS](https://tailwindcss.com/) already configured for a simple default starting experience. You can use whatever CSS framework you prefer.
+Dependency audit status (2026-12-17): `pnpm audit` reports **0 vulnerabilities**
+at the repository root and **0 vulnerabilities** in `tools/watermark/` (down
+from 41 — 3 critical, 20 high, 18 moderate — and 2 — 1 high, 1 moderate —
+respectively). Key updates include React Router 8.5.5, Vite 8.4.4, Wrangler
+4.175.0, Tailwind CSS 4.3.5, ESLint 10.17.0, typescript-eslint 8.76.0, shadcn
+4.24.1 (with patched `zod`/`ts-morph`), `sharp` 0.35.6 in the watermark tool,
+and `@aws-sdk/client-s3` 3.1192.0. Dependencies are managed with pnpm 12.29.0
+and frozen lockfiles at the root and in `tools/watermark`.
 
----
+Run the audit locally with:
 
-Built with ❤️ using React Router.
+```bash
+pnpm audit
+cd tools/watermark && pnpm audit
+```
