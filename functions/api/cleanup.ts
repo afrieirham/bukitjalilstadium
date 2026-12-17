@@ -1,3 +1,4 @@
+import { readJsonObject } from "../lib/request.ts";
 import {
   parsePullRequests,
   stalePullRequests,
@@ -11,6 +12,7 @@ import { json, type PagesContext } from "../lib/types.ts";
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_OLDER_THAN_DAYS = 30;
 const DEFAULT_STALE_AFTER_DAYS = 14;
+const MAX_CLEANUP_BODY_BYTES = 16 * 1024;
 const LIST_PAGE_SIZE = 1000;
 const PULL_PAGE_SIZE = 100;
 const MAX_PULL_PAGES = 10;
@@ -36,27 +38,38 @@ export const onRequestPost = async ({
   request,
   env,
 }: PagesContext): Promise<Response> => {
-  if (!env.BUCKET) return json({ error: "The photo bucket is not connected yet." }, 503);
-  if (!env.GITHUB_TOKEN) return json({ error: "The review queue is not connected yet." }, 503);
-  if (!env.GITHUB_REPO) return json({ error: "The repository is not configured yet." }, 503);
+  if (!env.BUCKET)
+    return json({ error: "The photo bucket is not connected yet." }, 503);
+  if (!env.GITHUB_TOKEN)
+    return json({ error: "The review queue is not connected yet." }, 503);
+  if (!env.GITHUB_REPO)
+    return json({ error: "The repository is not configured yet." }, 503);
 
   const authorization = request.headers.get("authorization") ?? "";
   if (!constantTimeEqual(authorization, `Bearer ${env.GITHUB_TOKEN}`)) {
     return json({ error: "Not allowed." }, 401);
   }
 
-  const body = (await request.json().catch(() => ({}))) as {
-    olderThanDays?: number;
-    staleAfterDays?: number;
-    apply?: boolean;
-  };
+  const bodyResult = await readJsonObject(request, {
+    maxBytes: MAX_CLEANUP_BODY_BYTES,
+    allowEmpty: true,
+  });
+  if (!bodyResult.ok)
+    return json({ error: bodyResult.error }, bodyResult.status);
+
+  const body = bodyResult.value;
   const olderThanDays = positiveOr(body.olderThanDays, DEFAULT_OLDER_THAN_DAYS);
-  const staleAfterDays = positiveOr(body.staleAfterDays, DEFAULT_STALE_AFTER_DAYS);
+  const staleAfterDays = positiveOr(
+    body.staleAfterDays,
+    DEFAULT_STALE_AFTER_DAYS,
+  );
 
   const published = await readPublishedPhotos(request, env);
   if (!published) {
     return json(
-      { error: "Could not read the published photo list from this deployment." },
+      {
+        error: "Could not read the published photo list from this deployment.",
+      },
       502,
     );
   }
@@ -80,7 +93,9 @@ export const onRequestPost = async ({
     published,
     olderThanMs: olderThanDays * DAY_MS,
   });
-  const deleting = decisions.filter((decision) => decision.delete).map((decision) => decision.key);
+  const deleting = decisions
+    .filter((decision) => decision.delete)
+    .map((decision) => decision.key);
 
   if (body.apply === true) {
     for (const key of deleting) await env.BUCKET.delete(key);
@@ -98,7 +113,9 @@ export const onRequestPost = async ({
   });
 };
 
-async function listPendingPhotos(env: PagesContext["env"]): Promise<PendingObject[]> {
+async function listPendingPhotos(
+  env: PagesContext["env"],
+): Promise<PendingObject[]> {
   const pending: PendingObject[] = [];
   let cursor: string | undefined;
 
@@ -126,14 +143,17 @@ async function readPublishedPhotos(
   const url = new URL("/referenced-photos.json", request.url);
   // Each deployment has its own manifest; keying by commit keeps a cached copy
   // from a previous deployment out of the answer.
-  if (env.CF_PAGES_COMMIT_SHA) url.searchParams.set("v", env.CF_PAGES_COMMIT_SHA);
+  if (env.CF_PAGES_COMMIT_SHA)
+    url.searchParams.set("v", env.CF_PAGES_COMMIT_SHA);
 
   const response = await fetch(url, { cf: { cacheTtl: 0 } } as RequestInit);
   if (!response.ok) return null;
 
   const manifest = (await response.json()) as { photos?: unknown };
   return Array.isArray(manifest.photos)
-    ? manifest.photos.filter((photo): photo is string => typeof photo === "string")
+    ? manifest.photos.filter(
+        (photo): photo is string => typeof photo === "string",
+      )
     : [];
 }
 

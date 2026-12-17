@@ -46,7 +46,10 @@ test("accepts a submission with only the required fields", () => {
 
 test("requires a Section that exists on the map", () => {
   assert.match(errorsFor({ section: "" }).section, /Choose the Section/);
-  assert.match(errorsFor({ section: "not a section" }).section, /not a Section/);
+  assert.match(
+    errorsFor({ section: "not a section" }).section,
+    /not a Section/,
+  );
   assert.match(errorsFor({ section: "999" }).section, /not a Section/);
 });
 
@@ -59,14 +62,21 @@ test("accepts every shape of Section id the map uses", () => {
 test("requires between one and six photos", () => {
   assert.match(errorsFor({ photos: [] }).photos, /at least one/);
   assert.match(
-    errorsFor({ photos: [KEY_A, KEY_B, KEY_A, KEY_B, KEY_A, KEY_B, KEY_A] }).photos,
+    errorsFor({ photos: [KEY_A, KEY_B, KEY_A, KEY_B, KEY_A, KEY_B, KEY_A] })
+      .photos,
     /at most 6/,
   );
 });
 
 test("rejects a photo key that did not come from an upload", () => {
-  assert.match(errorsFor({ photos: ["../../etc/passwd"] }).photos, /did not upload/);
-  assert.match(errorsFor({ photos: ["seats/C-104-1.jpg"] }).photos, /did not upload/);
+  assert.match(
+    errorsFor({ photos: ["../../etc/passwd"] }).photos,
+    /did not upload/,
+  );
+  assert.match(
+    errorsFor({ photos: ["seats/C-104-1.jpg"] }).photos,
+    /did not upload/,
+  );
 });
 
 test("rejects a date that is not a plain calendar date", () => {
@@ -75,12 +85,34 @@ test("rejects a date that is not a plain calendar date", () => {
 });
 
 test("rejects a contributor link that is not a web address", () => {
-  assert.match(errorsFor({ contributorHref: "javascript:alert(1)" }).contributorHref, /web address/);
-  assert.match(errorsFor({ contributorHref: "not a url" }).contributorHref, /web address/);
+  assert.match(
+    errorsFor({ contributorHref: "javascript:alert(1)" }).contributorHref,
+    /web address/,
+  );
+  assert.match(
+    errorsFor({ contributorHref: "not a url" }).contributorHref,
+    /web address/,
+  );
   assert.deepEqual(
     errorsFor({ contributorHref: "https://example.com/me" }).contributorHref,
     undefined,
   );
+});
+
+test("rejects fields that exceed their stored size limits", () => {
+  const errors = errorsFor({
+    caption: "a".repeat(281),
+    contributorName: "a".repeat(61),
+    contributorHref: `https://example.com/${"a".repeat(500)}`,
+    row: "1".repeat(21),
+    seat: "1".repeat(21),
+  });
+
+  assert.match(errors.caption, /280/);
+  assert.match(errors.contributorName, /60/);
+  assert.match(errors.contributorHref, /too long/);
+  assert.match(errors.row, /20/);
+  assert.match(errors.seat, /20/);
 });
 
 test("keeps the optional details when they are given", () => {
@@ -108,7 +140,10 @@ test("keeps the optional details when they are given", () => {
 });
 
 test("a blank contributor becomes nobody rather than an empty person", () => {
-  const { submission } = validateSubmission(draft({ contributorName: "   " }), SECTIONS);
+  const { submission } = validateSubmission(
+    draft({ contributorName: "   " }),
+    SECTIONS,
+  );
 
   assert.equal(submission?.contributor, null);
 });
@@ -120,7 +155,10 @@ test("reports every problem at once", () => {
 });
 
 test("writes one contribution file per photo, in order", () => {
-  const { submission } = validateSubmission(draft({ photos: [KEY_A, KEY_B] }), SECTIONS);
+  const { submission } = validateSubmission(
+    draft({ photos: [KEY_A, KEY_B] }),
+    SECTIONS,
+  );
   const files = buildContributionFiles(submission, "c-abc123");
 
   assert.deepEqual(
@@ -147,5 +185,8 @@ test("field checks ignore photos so the browser can run them before upload", asy
   const { validateFields } = await import("../app/lib/submission.ts");
 
   assert.deepEqual(validateFields(draft({ photos: [] }), SECTIONS), {});
-  assert.match(validateFields(draft({ photos: [], date: "nope" }), SECTIONS).date, /Use a date/);
+  assert.match(
+    validateFields(draft({ photos: [], date: "nope" }), SECTIONS).date,
+    /Use a date/,
+  );
 });

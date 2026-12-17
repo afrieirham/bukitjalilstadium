@@ -1,4 +1,5 @@
 import type { Contribution } from "~/lib/contributions";
+import { isHttpUrl } from "~/lib/site";
 
 export function photoAlt(photo: Contribution, section: string): string {
   return photo.caption ?? `View from Section ${section}`;
@@ -10,6 +11,8 @@ export function photoAlt(photo: Contribution, section: string): string {
  */
 export function PhotoCredit({ photo }: { photo: Contribution }) {
   const contributor = photo.contributor;
+  const contributorHref =
+    contributor?.href && isHttpUrl(contributor.href) ? contributor.href : null;
   const details = [
     photo.date,
     photo.row ? `Row ${photo.row}` : null,
@@ -23,10 +26,10 @@ export function PhotoCredit({ photo }: { photo: Contribution }) {
         {contributor?.name ? (
           <>
             By{" "}
-            {contributor.href ? (
+            {contributorHref ? (
               <a
                 className="credit-link"
-                href={contributor.href}
+                href={contributorHref}
                 target="_blank"
                 rel="noopener noreferrer"
               >

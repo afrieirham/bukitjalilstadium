@@ -24,7 +24,7 @@ export function stripLocationMetadata(
 function stripJpeg(bytes: Uint8Array): Uint8Array {
   const parts: Uint8Array[] = [bytes.subarray(0, 2)];
 
-  for (let index = 2; index + 1 < bytes.length; ) {
+  for (let index = 2; index + 1 < bytes.length;) {
     if (bytes[index] !== 0xff) return bytes;
 
     const marker = bytes[index + 1];
@@ -58,12 +58,13 @@ function stripJpeg(bytes: Uint8Array): Uint8Array {
 function stripPng(bytes: Uint8Array): Uint8Array {
   const parts: Uint8Array[] = [bytes.subarray(0, 8)];
 
-  for (let index = 8; index + 8 <= bytes.length; ) {
+  for (let index = 8; index + 8 <= bytes.length;) {
     const length =
-      (bytes[index] << 24) |
-      (bytes[index + 1] << 16) |
-      (bytes[index + 2] << 8) |
-      bytes[index + 3];
+      ((bytes[index] << 24) |
+        (bytes[index + 1] << 16) |
+        (bytes[index + 2] << 8) |
+        bytes[index + 3]) >>>
+      0;
     const type = String.fromCharCode(
       bytes[index + 4],
       bytes[index + 5],
@@ -71,9 +72,8 @@ function stripPng(bytes: Uint8Array): Uint8Array {
       bytes[index + 7],
     );
     const end = index + 12 + length;
-    const unsigned = length < 0 ? length + 2 ** 32 : length;
 
-    if (unsigned < 0 || end > bytes.length) return bytes;
+    if (end <= index || end > bytes.length) return bytes;
 
     if (type !== "eXIf") parts.push(bytes.subarray(index, end));
     index = end;

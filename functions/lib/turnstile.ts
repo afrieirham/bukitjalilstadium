@@ -1,11 +1,12 @@
 const SITEVERIFY = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
+const MAX_TOKEN_LENGTH = 4096;
 
 export async function verifyTurnstile(
   secret: string,
   token: string,
   remoteIp?: string,
 ): Promise<boolean> {
-  if (token.length === 0) return false;
+  if (token.length === 0 || token.length > MAX_TOKEN_LENGTH) return false;
 
   const body = new FormData();
   body.set("secret", secret);

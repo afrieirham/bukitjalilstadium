@@ -12,8 +12,13 @@ import { useTurnstile } from "~/hooks/use-turnstile";
 import { sectionSlug } from "~/lib/contributions";
 import { SITE_NAME, SITE_URL } from "~/lib/site";
 import {
+  MAX_CAPTION_LENGTH,
+  MAX_CONTRIBUTOR_HREF_LENGTH,
+  MAX_CONTRIBUTOR_NAME_LENGTH,
   MAX_PHOTO_BYTES,
   MAX_PHOTOS,
+  MAX_ROW_LENGTH,
+  MAX_SEAT_LENGTH,
   validateFields,
   type SubmissionDraft,
 } from "~/lib/submission";
@@ -334,9 +339,10 @@ export default function Contribute() {
                 }
               />
             </Field>
-            <Field label="Row (optional)" error={undefined} htmlFor="row">
+            <Field label="Row (optional)" error={errors.row} htmlFor="row">
               <Input
                 id="row"
+                maxLength={MAX_ROW_LENGTH}
                 value={fields.row}
                 onChange={(event) =>
                   setFields({ ...fields, row: event.target.value })
@@ -345,11 +351,12 @@ export default function Contribute() {
             </Field>
             <Field
               label="Seat number (optional)"
-              error={undefined}
+              error={errors.seat}
               htmlFor="seat"
             >
               <Input
                 id="seat"
+                maxLength={MAX_SEAT_LENGTH}
                 value={fields.seat}
                 onChange={(event) =>
                   setFields({ ...fields, seat: event.target.value })
@@ -363,6 +370,7 @@ export default function Contribute() {
             >
               <Input
                 id="name"
+                maxLength={MAX_CONTRIBUTOR_NAME_LENGTH}
                 value={fields.contributorName}
                 onChange={(event) =>
                   setFields({ ...fields, contributorName: event.target.value })
@@ -380,6 +388,7 @@ export default function Contribute() {
             <Input
               id="href"
               type="url"
+              maxLength={MAX_CONTRIBUTOR_HREF_LENGTH}
               value={fields.contributorHref}
               onChange={(event) =>
                 setFields({ ...fields, contributorHref: event.target.value })
@@ -396,6 +405,7 @@ export default function Contribute() {
             <textarea
               id="caption"
               rows={3}
+              maxLength={MAX_CAPTION_LENGTH}
               value={fields.caption}
               onChange={(event) =>
                 setFields({ ...fields, caption: event.target.value })
