@@ -98,9 +98,11 @@ tools/watermark/pnpm-workspace.yaml  pnpm policy config for the watermark tool
 
 ## Local development
 
-Requirements: Node.js 22 or newer and pnpm 12.29.0. The version is pinned in
-both `package.json` files via `packageManager`; enable Corepack where available
-(`corepack enable`) or install that pnpm version directly.
+Requirements: Node.js 22.18 or newer (for native TypeScript type stripping
+when build helpers and the watermark tool are run directly with Node) and
+pnpm 12.29.0. The version is pinned in both `package.json` files via
+`packageManager`; enable Corepack where available (`corepack enable`) or
+install that pnpm version directly.
 
 ```bash
 pnpm install --frozen-lockfile
@@ -115,16 +117,17 @@ through the handler modules and scripts.
 
 ### Scripts
 
-| Command              | Purpose                                                                                                            |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `pnpm run dev`       | Start the React Router dev server with HMR                                                                         |
-| `pnpm run dev:host`  | Same, bound to the local network                                                                                   |
-| `pnpm run build`     | Prerender the site, flatten routes, generate the referenced-photos manifest and sitemap                            |
-| `pnpm run lint`      | Run ESLint                                                                                                         |
-| `pnpm run typecheck` | Generate React Router route types and run `tsc`                                                                    |
-| `pnpm test`          | Run the Node test suite in `scripts/` (unit tests for validation, sweep, images, rate limit, watermark plan, etc.) |
-| `pnpm run format`    | Format with Prettier                                                                                               |
-| `pnpm audit`         | Audit dependencies for known vulnerabilities                                                                       |
+| Command               | Purpose                                                                                                         |
+| --------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `pnpm run dev`        | Start the React Router dev server with HMR                                                                      |
+| `pnpm run dev:host`   | Same, bound to the local network                                                                                |
+| `pnpm run build`      | Prerender the site, flatten routes, generate the referenced-photos manifest and sitemap                         |
+| `pnpm run lint`       | Run ESLint                                                                                                      |
+| `pnpm run typecheck`  | Generate React Router route types and run `tsc`                                                                 |
+| `pnpm test`           | Run the Vitest suite in `scripts/` (unit tests for validation, sweep, images, rate limit, watermark plan, etc.) |
+| `pnpm run test:watch` | Run Vitest in watch mode while editing tests                                                                    |
+| `pnpm run format`     | Format with Prettier                                                                                            |
+| `pnpm audit`          | Audit dependencies for known vulnerabilities                                                                    |
 
 Watermark tool checks (separate install so `sharp` never enters the Pages
 build):

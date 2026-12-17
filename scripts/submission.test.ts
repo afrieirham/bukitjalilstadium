@@ -1,15 +1,15 @@
-import assert from "node:assert/strict";
-import test from "node:test";
+import { expect, test } from "vitest";
 
 import {
   buildContributionFiles,
   validateSubmission,
+  type SubmissionDraft,
 } from "../app/lib/submission.ts";
 
 const KEY_A = "pending/11111111-1111-4111-8111-111111111111.jpg";
 const KEY_B = "pending/22222222-2222-4222-8222-222222222222.png";
 
-function draft(overrides = {}) {
+function draft(overrides: Partial<SubmissionDraft> = {}): SubmissionDraft {
   return {
     section: "201A/B",
     photos: [KEY_A],
@@ -25,15 +25,17 @@ function draft(overrides = {}) {
 
 const SECTIONS = ["101", "131A", "201A/B", "318A/B", "334"];
 
-function errorsFor(overrides) {
+function errorsFor(
+  overrides: Partial<SubmissionDraft>,
+): Record<string, string> {
   return validateSubmission(draft(overrides), SECTIONS).errors;
 }
 
 test("accepts a submission with only the required fields", () => {
   const { errors, submission } = validateSubmission(draft(), SECTIONS);
 
-  assert.deepEqual(errors, {});
-  assert.deepEqual(submission, {
+  expect(errors).toEqual({});
+  expect(submission).toEqual({
     section: "201A/B",
     photos: [KEY_A],
     date: null,
@@ -45,58 +47,51 @@ test("accepts a submission with only the required fields", () => {
 });
 
 test("requires a Section that exists on the map", () => {
-  assert.match(errorsFor({ section: "" }).section, /Choose the Section/);
-  assert.match(
-    errorsFor({ section: "not a section" }).section,
+  expect(errorsFor({ section: "" }).section).toMatch(/Choose the Section/);
+  expect(errorsFor({ section: "not a section" }).section).toMatch(
     /not a Section/,
   );
-  assert.match(errorsFor({ section: "999" }).section, /not a Section/);
+  expect(errorsFor({ section: "999" }).section).toMatch(/not a Section/);
 });
 
 test("accepts every shape of Section id the map uses", () => {
   for (const section of ["101", "131A", "201A/B", "318A/B", "334"]) {
-    assert.deepEqual(errorsFor({ section }).section, undefined, section);
+    expect(errorsFor({ section }).section, section).toBeUndefined();
   }
 });
 
 test("requires between one and six photos", () => {
-  assert.match(errorsFor({ photos: [] }).photos, /at least one/);
-  assert.match(
+  expect(errorsFor({ photos: [] }).photos).toMatch(/at least one/);
+  expect(
     errorsFor({ photos: [KEY_A, KEY_B, KEY_A, KEY_B, KEY_A, KEY_B, KEY_A] })
       .photos,
-    /at most 6/,
-  );
+  ).toMatch(/at most 6/);
 });
 
 test("rejects a photo key that did not come from an upload", () => {
-  assert.match(
-    errorsFor({ photos: ["../../etc/passwd"] }).photos,
+  expect(errorsFor({ photos: ["../../etc/passwd"] }).photos).toMatch(
     /did not upload/,
   );
-  assert.match(
-    errorsFor({ photos: ["seats/C-104-1.jpg"] }).photos,
+  expect(errorsFor({ photos: ["seats/C-104-1.jpg"] }).photos).toMatch(
     /did not upload/,
   );
 });
 
 test("rejects a date that is not a plain calendar date", () => {
-  assert.match(errorsFor({ date: "29/08/2026" }).date, /Use a date/);
-  assert.deepEqual(errorsFor({ date: "2026-08-29" }).date, undefined);
+  expect(errorsFor({ date: "29/08/2026" }).date).toMatch(/Use a date/);
+  expect(errorsFor({ date: "2026-08-29" }).date).toBeUndefined();
 });
 
 test("rejects a contributor link that is not a web address", () => {
-  assert.match(
+  expect(
     errorsFor({ contributorHref: "javascript:alert(1)" }).contributorHref,
+  ).toMatch(/web address/);
+  expect(errorsFor({ contributorHref: "not a url" }).contributorHref).toMatch(
     /web address/,
   );
-  assert.match(
-    errorsFor({ contributorHref: "not a url" }).contributorHref,
-    /web address/,
-  );
-  assert.deepEqual(
+  expect(
     errorsFor({ contributorHref: "https://example.com/me" }).contributorHref,
-    undefined,
-  );
+  ).toBeUndefined();
 });
 
 test("rejects fields that exceed their stored size limits", () => {
@@ -108,11 +103,11 @@ test("rejects fields that exceed their stored size limits", () => {
     seat: "1".repeat(21),
   });
 
-  assert.match(errors.caption, /280/);
-  assert.match(errors.contributorName, /60/);
-  assert.match(errors.contributorHref, /too long/);
-  assert.match(errors.row, /20/);
-  assert.match(errors.seat, /20/);
+  expect(errors.caption).toMatch(/280/);
+  expect(errors.contributorName).toMatch(/60/);
+  expect(errors.contributorHref).toMatch(/too long/);
+  expect(errors.row).toMatch(/20/);
+  expect(errors.seat).toMatch(/20/);
 });
 
 test("keeps the optional details when they are given", () => {
@@ -128,7 +123,7 @@ test("keeps the optional details when they are given", () => {
     SECTIONS,
   );
 
-  assert.deepEqual(submission, {
+  expect(submission).toEqual({
     section: "201A/B",
     photos: [KEY_A],
     date: "2026-08-29",
@@ -145,13 +140,13 @@ test("a blank contributor becomes nobody rather than an empty person", () => {
     SECTIONS,
   );
 
-  assert.equal(submission?.contributor, null);
+  expect(submission?.contributor).toBeNull();
 });
 
 test("reports every problem at once", () => {
   const errors = errorsFor({ section: "", photos: [], date: "nope" });
 
-  assert.deepEqual(Object.keys(errors).sort(), ["date", "photos", "section"]);
+  expect(Object.keys(errors).sort()).toEqual(["date", "photos", "section"]);
 });
 
 test("writes one contribution file per photo, in order", () => {
@@ -159,17 +154,16 @@ test("writes one contribution file per photo, in order", () => {
     draft({ photos: [KEY_A, KEY_B] }),
     SECTIONS,
   );
+  expect(submission).not.toBeNull();
+  if (!submission) throw new Error("Expected a valid submission");
   const files = buildContributionFiles(submission, "c-abc123");
 
-  assert.deepEqual(
-    files.map((file) => file.path),
-    [
-      "data/contributions/c-abc123/photo-1.json",
-      "data/contributions/c-abc123/photo-2.json",
-    ],
-  );
+  expect(files.map((file) => file.path)).toEqual([
+    "data/contributions/c-abc123/photo-1.json",
+    "data/contributions/c-abc123/photo-2.json",
+  ]);
 
-  assert.deepEqual(JSON.parse(files[0].contents), {
+  expect(JSON.parse(files[0].contents)).toEqual({
     submissionId: "c-abc123",
     section: "201A/B",
     photo: KEY_A,
@@ -184,9 +178,8 @@ test("writes one contribution file per photo, in order", () => {
 test("field checks ignore photos so the browser can run them before upload", async () => {
   const { validateFields } = await import("../app/lib/submission.ts");
 
-  assert.deepEqual(validateFields(draft({ photos: [] }), SECTIONS), {});
-  assert.match(
+  expect(validateFields(draft({ photos: [] }), SECTIONS)).toEqual({});
+  expect(
     validateFields(draft({ photos: [], date: "nope" }), SECTIONS).date,
-    /Use a date/,
-  );
+  ).toMatch(/Use a date/);
 });

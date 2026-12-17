@@ -1,11 +1,14 @@
-import assert from "node:assert/strict";
-import test from "node:test";
+import { expect, test } from "vitest";
 
 import {
   MERGED_GRACE_MS,
   parsePullRequests,
   stalePullRequests,
   sweepDecisions,
+  type PendingObject,
+  type PullRequestReview,
+  type SweepDecision,
+  type SweepReason,
 } from "../functions/lib/sweep.ts";
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -15,15 +18,30 @@ const THRESHOLD = 30 * DAY;
 const OLD = "pending/11111111-1111-4111-8111-111111111111.jpg";
 const OTHER = "pending/22222222-2222-4222-8222-222222222222.png";
 
-function pending(key, ageInDays) {
+function pending(key: string, ageInDays: number): PendingObject {
   return { key, uploadedAt: new Date(NOW - ageInDays * DAY) };
 }
 
-function review({ branch = "contribution/c-one", open = true, merged = false, photos = [OLD] } = {}) {
+function review({
+  branch = "contribution/c-one",
+  open = true,
+  merged = false,
+  photos = [OLD],
+}: Partial<PullRequestReview> = {}): PullRequestReview {
   return { branch, open, merged, photos, openedAt: new Date(NOW - DAY) };
 }
 
-function decide({ pendingObjects, reviews = [], published = [], olderThanMs = THRESHOLD }) {
+function decide({
+  pendingObjects,
+  reviews = [],
+  published = [],
+  olderThanMs = THRESHOLD,
+}: {
+  pendingObjects: PendingObject[];
+  reviews?: PullRequestReview[];
+  published?: string[];
+  olderThanMs?: number;
+}): SweepDecision[] {
   return sweepDecisions({
     pending: pendingObjects,
     reviews,
@@ -33,7 +51,10 @@ function decide({ pendingObjects, reviews = [], published = [], olderThanMs = TH
   });
 }
 
-function reasonFor(decisions, key) {
+function reasonFor(
+  decisions: SweepDecision[],
+  key: string,
+): SweepReason | undefined {
   return decisions.find((decision) => decision.key === key)?.reason;
 }
 
@@ -43,8 +64,8 @@ test("a photo in an open pull request is kept, however old", () => {
     reviews: [review({ open: true })],
   });
 
-  assert.equal(reasonFor(decisions, OLD), "under-review");
-  assert.equal(decisions[0].delete, false);
+  expect(reasonFor(decisions, OLD)).toBe("under-review");
+  expect(decisions[0].delete).toBe(false);
 });
 
 test("a photo in a closed, unmerged pull request is rejected", () => {
@@ -53,8 +74,8 @@ test("a photo in a closed, unmerged pull request is rejected", () => {
     reviews: [review({ open: false, merged: false })],
   });
 
-  assert.equal(reasonFor(decisions, OLD), "rejected");
-  assert.equal(decisions[0].delete, true);
+  expect(reasonFor(decisions, OLD)).toBe("rejected");
+  expect(decisions[0].delete).toBe(true);
 });
 
 test("a merged pull request keeps what it publishes", () => {
@@ -64,8 +85,8 @@ test("a merged pull request keeps what it publishes", () => {
     published: [OLD],
   });
 
-  assert.equal(reasonFor(decisions, OLD), "published");
-  assert.equal(decisions[0].delete, false);
+  expect(reasonFor(decisions, OLD)).toBe("published");
+  expect(decisions[0].delete).toBe(false);
 });
 
 test("a merged pull request drops the photos it no longer contains", () => {
@@ -75,19 +96,21 @@ test("a merged pull request drops the photos it no longer contains", () => {
     published: [OLD],
   });
 
-  assert.equal(reasonFor(decisions, OTHER), "rejected-photo");
-  assert.equal(decisions[0].delete, true);
+  expect(reasonFor(decisions, OTHER)).toBe("rejected-photo");
+  expect(decisions[0].delete).toBe(true);
 });
 
 test("a just-merged photo waits for the deploy that publishes it", () => {
   const decisions = decide({
-    pendingObjects: [{ key: OTHER, uploadedAt: new Date(NOW - MERGED_GRACE_MS / 2) }],
+    pendingObjects: [
+      { key: OTHER, uploadedAt: new Date(NOW - MERGED_GRACE_MS / 2) },
+    ],
     reviews: [review({ open: false, merged: true, photos: [OTHER] })],
     published: [],
   });
 
-  assert.equal(reasonFor(decisions, OTHER), "awaiting-deploy");
-  assert.equal(decisions[0].delete, false);
+  expect(reasonFor(decisions, OTHER)).toBe("awaiting-deploy");
+  expect(decisions[0].delete).toBe(false);
 });
 
 test("a photo no pull request knows about falls back to age", () => {
@@ -96,12 +119,13 @@ test("a photo no pull request knows about falls back to age", () => {
     reviews: [],
   });
 
-  assert.equal(reasonFor(decisions, OLD), "abandoned");
-  assert.equal(reasonFor(decisions, OTHER), "recent");
-  assert.deepEqual(
-    decisions.filter((decision) => decision.delete).map((decision) => decision.key),
-    [OLD],
-  );
+  expect(reasonFor(decisions, OLD)).toBe("abandoned");
+  expect(reasonFor(decisions, OTHER)).toBe("recent");
+  expect(
+    decisions
+      .filter((decision) => decision.delete)
+      .map((decision) => decision.key),
+  ).toEqual([OLD]);
 });
 
 test("keeps only the Contribution pull requests, so a development pull request cannot decide anything", () => {
@@ -122,9 +146,9 @@ test("keeps only the Contribution pull requests, so a development pull request c
     },
   ]);
 
-  assert.equal(parsed.length, 1);
-  assert.equal(parsed[0].branch, "contribution/c-two");
-  assert.deepEqual(parsed[0].photos.sort(), [OLD, OTHER].sort());
+  expect(parsed.length).toBe(1);
+  expect(parsed[0].branch).toBe("contribution/c-two");
+  expect(parsed[0].photos.sort()).toEqual([OLD, OTHER].sort());
 });
 
 test("a photo listed twice in one body is held once", () => {
@@ -137,19 +161,37 @@ test("a photo listed twice in one body is held once", () => {
     },
   ]);
 
-  assert.deepEqual(parsed[0].photos, [OLD]);
+  expect(parsed[0].photos).toEqual([OLD]);
 });
 
 test("reports the submissions that have been waiting too long", () => {
   const stale = stalePullRequests(
     [
-      { branch: "contribution/c-old", open: true, merged: false, photos: [], openedAt: new Date(NOW - 45 * DAY) },
-      { branch: "contribution/c-fresh", open: true, merged: false, photos: [], openedAt: new Date(NOW - 2 * DAY) },
-      { branch: "contribution/c-done", open: false, merged: true, photos: [], openedAt: new Date(NOW - 90 * DAY) },
+      {
+        branch: "contribution/c-old",
+        open: true,
+        merged: false,
+        photos: [],
+        openedAt: new Date(NOW - 45 * DAY),
+      },
+      {
+        branch: "contribution/c-fresh",
+        open: true,
+        merged: false,
+        photos: [],
+        openedAt: new Date(NOW - 2 * DAY),
+      },
+      {
+        branch: "contribution/c-done",
+        open: false,
+        merged: true,
+        photos: [],
+        openedAt: new Date(NOW - 90 * DAY),
+      },
     ],
     THRESHOLD,
     NOW,
   );
 
-  assert.deepEqual(stale, [{ branch: "contribution/c-old", waitingDays: 45 }]);
+  expect(stale).toEqual([{ branch: "contribution/c-old", waitingDays: 45 }]);
 });

@@ -1,4 +1,3 @@
-import assert from "node:assert/strict";
 import {
   existsSync,
   mkdirSync,
@@ -9,11 +8,12 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import test from "node:test";
 
-import { flattenPrerender } from "./flatten-prerender.mjs";
+import { expect, test } from "vitest";
 
-function fixture(tree) {
+import { flattenPrerender } from "./flatten-prerender.ts";
+
+function fixture(tree: Record<string, string>): string {
   const root = mkdtempSync(path.join(tmpdir(), "flatten-prerender-"));
   for (const [relative, contents] of Object.entries(tree)) {
     const file = path.join(root, relative);
@@ -23,7 +23,7 @@ function fixture(tree) {
   return root;
 }
 
-function read(root, relative) {
+function read(root: string, relative: string): string {
   return readFileSync(path.join(root, relative), "utf8");
 }
 
@@ -38,13 +38,13 @@ test("keeps the home page and flattens every routed directory", () => {
 
   flattenPrerender(root);
 
-  assert.equal(read(root, "index.html"), "<home>");
-  assert.equal(read(root, "201A-B.html"), "<section>");
-  assert.equal(read(root, "404.html"), "<not found>");
-  assert.equal(read(root, "201A-B.data"), "{}");
-  assert.equal(read(root, "assets/app.js"), "console.log(1)");
-  assert.equal(existsSync(path.join(root, "201A-B")), false);
-  assert.equal(existsSync(path.join(root, "404")), false);
+  expect(read(root, "index.html")).toBe("<home>");
+  expect(read(root, "201A-B.html")).toBe("<section>");
+  expect(read(root, "404.html")).toBe("<not found>");
+  expect(read(root, "201A-B.data")).toBe("{}");
+  expect(read(root, "assets/app.js")).toBe("console.log(1)");
+  expect(existsSync(path.join(root, "201A-B"))).toBe(false);
+  expect(existsSync(path.join(root, "404"))).toBe(false);
 
   rmSync(root, { recursive: true, force: true });
 });
@@ -58,10 +58,10 @@ test("keeps a parent directory that still holds a flattened nested route", () =>
 
   flattenPrerender(root);
 
-  assert.equal(read(root, "blog.html"), "<blog>");
-  assert.equal(read(root, "blog/post.html"), "<post>");
-  assert.equal(existsSync(path.join(root, "blog/index.html")), false);
-  assert.equal(existsSync(path.join(root, "blog/post")), false);
+  expect(read(root, "blog.html")).toBe("<blog>");
+  expect(read(root, "blog/post.html")).toBe("<post>");
+  expect(existsSync(path.join(root, "blog/index.html"))).toBe(false);
+  expect(existsSync(path.join(root, "blog/post"))).toBe(false);
 
   rmSync(root, { recursive: true, force: true });
 });

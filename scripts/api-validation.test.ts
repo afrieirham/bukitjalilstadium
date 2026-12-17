@@ -1,13 +1,13 @@
-import assert from "node:assert/strict";
-import test from "node:test";
+import { expect, test } from "vitest";
 
 import { onRequestPost as cleanup } from "../functions/api/cleanup.ts";
 import { onRequestPost as contribute } from "../functions/api/contribute.ts";
 import { onRequestPost as uploadPhoto } from "../functions/api/photos.ts";
+import type { Env } from "../functions/lib/types.ts";
 
-function env(overrides = {}) {
-  const values = new Map();
-  return {
+function env(overrides: Partial<Env> = {}): Env {
+  const values = new Map<string, string>();
+  const base: Env = {
     BUCKET: {
       async put() {},
       async head() {
@@ -19,18 +19,18 @@ function env(overrides = {}) {
       async delete() {},
     },
     RATE_LIMIT: {
-      async get(key) {
+      async get(key: string) {
         return values.get(key) ?? null;
       },
-      async put(key, value) {
+      async put(key: string, value: string) {
         values.set(key, value);
       },
     },
     TURNSTILE_SECRET: "test-secret",
     GITHUB_TOKEN: "test-token",
     GITHUB_REPO: "owner/repo",
-    ...overrides,
   };
+  return { ...base, ...overrides };
 }
 
 test("contribute returns 400 for malformed JSON instead of throwing", async () => {
@@ -45,8 +45,8 @@ test("contribute returns 400 for malformed JSON instead of throwing", async () =
 
   const response = await contribute({ request, env: env() });
 
-  assert.equal(response.status, 400);
-  assert.match((await response.json()).error, /valid JSON/);
+  expect(response.status).toBe(400);
+  expect((await response.json()).error).toMatch(/valid JSON/);
 });
 
 test("contribute returns 400 for a non-object JSON body", async () => {
@@ -61,8 +61,8 @@ test("contribute returns 400 for a non-object JSON body", async () => {
 
   const response = await contribute({ request, env: env() });
 
-  assert.equal(response.status, 400);
-  assert.match((await response.json()).error, /JSON object/);
+  expect(response.status).toBe(400);
+  expect((await response.json()).error).toMatch(/JSON object/);
 });
 
 test("contributions with an oversized body are refused with 413", async () => {
@@ -78,7 +78,7 @@ test("contributions with an oversized body are refused with 413", async () => {
 
   const response = await contribute({ request, env: env() });
 
-  assert.equal(response.status, 413);
+  expect(response.status).toBe(413);
 });
 
 test("photo upload returns 400 for a malformed multipart body", async () => {
@@ -93,8 +93,8 @@ test("photo upload returns 400 for a malformed multipart body", async () => {
 
   const response = await uploadPhoto({ request, env: env() });
 
-  assert.equal(response.status, 400);
-  assert.match((await response.json()).error, /could not be read/);
+  expect(response.status).toBe(400);
+  expect((await response.json()).error).toMatch(/could not be read/);
 });
 
 test("cleanup rejects a non-object body after authenticating", async () => {
@@ -109,8 +109,8 @@ test("cleanup rejects a non-object body after authenticating", async () => {
 
   const response = await cleanup({ request, env: env() });
 
-  assert.equal(response.status, 400);
-  assert.match((await response.json()).error, /JSON object/);
+  expect(response.status).toBe(400);
+  expect((await response.json()).error).toMatch(/JSON object/);
 });
 
 test("cleanup refuses an incorrect bearer token", async () => {
@@ -125,5 +125,5 @@ test("cleanup refuses an incorrect bearer token", async () => {
 
   const response = await cleanup({ request, env: env() });
 
-  assert.equal(response.status, 401);
+  expect(response.status).toBe(401);
 });

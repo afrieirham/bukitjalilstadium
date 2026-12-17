@@ -1,5 +1,4 @@
-import assert from "node:assert/strict";
-import test from "node:test";
+import { expect, test } from "vitest";
 
 import {
   isPendingPhotoKey,
@@ -7,27 +6,24 @@ import {
   planWatermarks,
   WATERMARK_OPACITY,
   watermarkSvg,
-} from "./watermark-plan.mjs";
-import { WORDMARK_PATH } from "./watermark-wordmark.mjs";
+} from "./watermark-plan.ts";
+import { WORDMARK_PATH } from "./watermark-wordmark.ts";
 
 const PENDING = "pending/11111111-1111-4111-8111-111111111111.jpg";
 const PENDING_PNG = "pending/22222222-2222-4222-8222-222222222222.png";
 const LEGACY = "seats/2J-2.jpg";
 
 test("only pending uploads are watermarkable", () => {
-  assert.equal(isPendingPhotoKey(PENDING), true);
-  assert.equal(isPendingPhotoKey(PENDING_PNG), true);
-  assert.equal(
-    isPendingPhotoKey(LEGACY),
+  expect(isPendingPhotoKey(PENDING)).toBe(true);
+  expect(isPendingPhotoKey(PENDING_PNG)).toBe(true);
+  expect(isPendingPhotoKey(LEGACY), "legacy photos are out of reach").toBe(
     false,
-    "legacy photos are out of reach",
   );
-  assert.equal(isPendingPhotoKey("pending/not-a-uuid.jpg"), false);
-  assert.equal(
+  expect(isPendingPhotoKey("pending/not-a-uuid.jpg")).toBe(false);
+  expect(
     isPendingPhotoKey("pending/11111111-1111-4111-8111-111111111111.gif"),
-    false,
-  );
-  assert.equal(isPendingPhotoKey(undefined), false);
+  ).toBe(false);
+  expect(isPendingPhotoKey(undefined)).toBe(false);
 });
 
 test("collects pending keys from Contributions, ignoring legacy and junk", () => {
@@ -40,23 +36,22 @@ test("collects pending keys from Contributions, ignoring legacy and junk", () =>
     {},
   ]);
 
-  assert.deepEqual(keys, [PENDING, PENDING_PNG]);
+  expect(keys).toEqual([PENDING, PENDING_PNG]);
 });
 
 test("plans nothing for a photo already carrying the marker", () => {
   const contributions = [{ photo: PENDING }, { photo: PENDING_PNG }];
 
-  assert.deepEqual(planWatermarks({ contributions, watermarked: [PENDING] }), [
+  expect(planWatermarks({ contributions, watermarked: [PENDING] })).toEqual([
     PENDING_PNG,
   ]);
-  assert.deepEqual(
+  expect(
     planWatermarks({ contributions, watermarked: [PENDING, PENDING_PNG] }),
-    [],
-  );
+  ).toEqual([]);
 });
 
 test("plans every pending photo on a first run", () => {
-  assert.deepEqual(planWatermarks({ contributions: [{ photo: PENDING }] }), [
+  expect(planWatermarks({ contributions: [{ photo: PENDING }] })).toEqual([
     PENDING,
   ]);
 });
@@ -64,32 +59,32 @@ test("plans every pending photo on a first run", () => {
 test("the overlay is sized to the photo and carries the outlined wordmark", () => {
   const svg = watermarkSvg(1280, 960);
 
-  assert.match(svg, /width="1280"/);
-  assert.match(svg, /height="960"/);
-  assert.match(svg, /viewBox="0 0 1280 960"/);
-  assert.match(svg, /<pattern/);
-  assert.match(svg, /rotate\(-30\)/);
-  assert.ok(
+  expect(svg).toMatch(/width="1280"/);
+  expect(svg).toMatch(/height="960"/);
+  expect(svg).toMatch(/viewBox="0 0 1280 960"/);
+  expect(svg).toMatch(/<pattern/);
+  expect(svg).toMatch(/rotate\(-30\)/);
+  expect(
     svg.includes(WORDMARK_PATH),
     "the wordmark is drawn as an outlined path, not live text",
-  );
-  assert.equal(
+  ).toBe(true);
+  expect(
     svg.includes("BUKITJALILSTADIUM.COM"),
-    false,
     "no live text means no font is needed at render time",
-  );
-  assert.ok(svg.includes(`opacity="${WATERMARK_OPACITY}"`));
+  ).toBe(false);
+  expect(svg.includes(`opacity="${WATERMARK_OPACITY}"`)).toBe(true);
 });
 
 test("scales the tile with the image rather than the pixel count", () => {
   const small = watermarkSvg(1000, 750);
   const large = watermarkSvg(4000, 3000);
 
-  const tileWidth = (svg) => Number(svg.match(/<pattern id="tile" width="(\d+)"/)[1]);
-  assert.equal(tileWidth(large) / tileWidth(small), 4);
+  const tileWidth = (svg: string): number =>
+    Number(svg.match(/<pattern id="tile" width="(\d+)"/)![1]);
+  expect(tileWidth(large) / tileWidth(small)).toBe(4);
 });
 
 test("refuses a photo with no size", () => {
-  assert.throws(() => watermarkSvg(0, 100));
-  assert.throws(() => watermarkSvg(undefined, undefined));
+  expect(() => watermarkSvg(0, 100)).toThrow();
+  expect(() => watermarkSvg(undefined, undefined)).toThrow();
 });

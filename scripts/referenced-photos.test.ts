@@ -1,15 +1,21 @@
-import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import test from "node:test";
+
+import { expect, test } from "vitest";
 
 import {
   collectReferencedPhotos,
   generateReferencedPhotos,
-} from "./generate-referenced-photos.mjs";
+} from "./generate-referenced-photos.ts";
 
-function contribution(submissionId, photo) {
+function contribution(submissionId: string, photo: string) {
   return {
     submissionId,
     section: "104",
@@ -28,7 +34,7 @@ test("collects every photo a set of Contributions references", () => {
     contribution("b", "pending/b.jpg"),
   ]);
 
-  assert.deepEqual(photos.sort(), ["pending/b.jpg", "seats/a.jpg"]);
+  expect(photos.sort()).toEqual(["pending/b.jpg", "seats/a.jpg"]);
 });
 
 test("a photo referenced twice is listed once", () => {
@@ -37,11 +43,11 @@ test("a photo referenced twice is listed once", () => {
     contribution("b", "seats/a.jpg"),
   ]);
 
-  assert.deepEqual(photos, ["seats/a.jpg"]);
+  expect(photos).toEqual(["seats/a.jpg"]);
 });
 
 test("nothing referenced means nothing protected", () => {
-  assert.deepEqual(collectReferencedPhotos([]), []);
+  expect(collectReferencedPhotos([])).toEqual([]);
 });
 
 test("writes a manifest from the committed contributions", () => {
@@ -62,8 +68,8 @@ test("writes a manifest from the committed contributions", () => {
 
   const count = generateReferencedPhotos({ dataRoot, outFile });
 
-  assert.equal(count, 2);
-  assert.deepEqual(JSON.parse(readFileSync(outFile, "utf8")).photos.sort(), [
+  expect(count).toBe(2);
+  expect(JSON.parse(readFileSync(outFile, "utf8")).photos.sort()).toEqual([
     "pending/one.jpg",
     "pending/two.jpg",
   ]);
@@ -80,8 +86,8 @@ test("an empty contributions directory produces an empty manifest", () => {
     outFile,
   });
 
-  assert.equal(count, 0);
-  assert.deepEqual(JSON.parse(readFileSync(outFile, "utf8")), { photos: [] });
+  expect(count).toBe(0);
+  expect(JSON.parse(readFileSync(outFile, "utf8"))).toEqual({ photos: [] });
 
   rmSync(root, { recursive: true, force: true });
 });

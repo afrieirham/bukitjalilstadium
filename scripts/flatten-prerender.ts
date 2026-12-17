@@ -10,7 +10,7 @@ import { pathToFileURL } from "node:url";
  *
  * Directories that still hold a nested route's flattened page are kept.
  */
-export function flattenPrerender(clientDir, root = clientDir) {
+export function flattenPrerender(clientDir: string, root = clientDir): void {
   for (const entry of readdirSync(clientDir, { withFileTypes: true })) {
     if (entry.isDirectory()) {
       flattenPrerender(path.join(clientDir, entry.name), root);
@@ -45,5 +45,7 @@ if (isMain) {
   }
 
   flattenPrerender(clientDir);
-  console.log(`flatten-prerender: flattened ${path.relative(process.cwd(), clientDir)}`);
+  console.log(
+    `flatten-prerender: flattened ${path.relative(process.cwd(), clientDir)}`,
+  );
 }
