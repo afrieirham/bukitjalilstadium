@@ -6,6 +6,7 @@ import { PageContainer } from "~/components/core/app-shell";
 import { Button, buttonVariants } from "~/components/core/button";
 import { Input } from "~/components/core/input";
 import { sections } from "~/components/widget/seat-plan-data";
+import { TabIcon } from "~/components/widget/tab-bar";
 import { useHydrated } from "~/hooks/use-hydrated";
 import { useTurnstile } from "~/hooks/use-turnstile";
 import { sectionSlug } from "~/lib/contributions";
@@ -223,199 +224,241 @@ export default function Contribute() {
 
   if (submitted) {
     return (
-      <PageContainer className="flex max-w-2xl flex-col items-start gap-4 py-16">
-        <h1 className="text-2xl font-semibold">Thank you</h1>
-        <p className="text-muted-foreground max-w-prose">
-          Your contribution is pending review. Once it is approved it appears on
-          the Section page.
-        </p>
-        <Link
-          to={section ? `/${sectionSlug(section)}` : "/"}
-          className={cn(buttonVariants())}
-        >
-          Back to {section ? `Section ${section}` : "the seat map"}
-        </Link>
-      </PageContainer>
+      <>
+        <PageContainer className="has-tabbar flex max-w-2xl flex-col items-start gap-4 py-16">
+          <h1 className="text-2xl font-semibold">Thank you</h1>
+          <p className="text-muted-foreground max-w-prose">
+            Your contribution is pending review. Once it is approved it appears
+            on the Section page.
+          </p>
+          <Link
+            to={section ? `/${sectionSlug(section)}` : "/"}
+            className={cn(buttonVariants())}
+          >
+            Back to {section ? `Section ${section}` : "the seat map"}
+          </Link>
+        </PageContainer>
+        <ContributeTabBar />
+      </>
     );
   }
 
   return (
-    <PageContainer className="flex max-w-2xl flex-col gap-6">
-      <header className="flex flex-col gap-3">
-        <h1 className="text-2xl font-semibold">Share a photo</h1>
-        <p className="text-muted-foreground max-w-prose">
-          Photos help the next person choose a seat. Every contribution is
-          reviewed before it appears, and there is no account to create.
-        </p>
-      </header>
-
-      <form onSubmit={submit} className="flex flex-col gap-6">
-        <Field label="Section" error={errors.section} htmlFor="section">
-          <select
-            id="section"
-            name="section"
-            value={section}
-            onChange={(event) => setChosenSection(event.target.value)}
-            className="border-input focus-visible:border-ring focus-visible:ring-ring/50 bg-input-bg h-9 w-full rounded-md border px-2.5 text-sm shadow-xs outline-none focus-visible:ring-3"
-          >
-            <option value="">Choose a Section</option>
-            {sectionIds.map((id) => (
-              <option key={id} value={id}>
-                {id}
-              </option>
-            ))}
-          </select>
-        </Field>
-
-        <Field
-          label={`Photos (up to ${MAX_PHOTOS}, ${MAX_PHOTO_BYTES / 1024 / 1024} MB each)`}
-          error={errors.photos}
-          htmlFor="photos"
-        >
-          <input
-            id="photos"
-            type="file"
-            accept="image/jpeg,image/png"
-            multiple
-            onChange={(event) => {
-              addFiles(event.target.files);
-              event.target.value = "";
-            }}
-            className="text-muted-foreground file:bg-muted file:text-foreground hover:file:bg-accent text-sm file:mr-3 file:rounded-md file:border-0 file:px-3 file:py-1.5 file:text-sm file:font-medium file:transition-colors"
-          />
-          {photos.length > 0 && (
-            <ul className="mt-2 flex flex-col gap-2">
-              {photos.map((photo, index) => (
-                <li
-                  key={`${photo.file.name}-${index}`}
-                  className="border-border flex flex-col gap-1 rounded-md border p-2 text-sm"
-                >
-                  <span className="flex items-center justify-between gap-2">
-                    <span className="truncate">{photo.file.name}</span>
-                    <span className="text-muted-foreground shrink-0">
-                      {photo.status === "uploaded" && "Uploaded"}
-                      {photo.status === "uploading" && `${photo.percent}%`}
-                      {photo.status === "queued" && "Ready"}
-                      {photo.status === "failed" && "Failed"}
-                    </span>
-                  </span>
-                  {(photo.status === "uploading" ||
-                    photo.status === "uploaded") && (
-                    <span className="bg-muted h-1 w-full overflow-hidden rounded-full">
-                      <span
-                        className="bg-primary block h-full transition-[width]"
-                        style={{ width: `${photo.percent}%` }}
-                      />
-                    </span>
-                  )}
-                  {photo.error && (
-                    <span className="text-destructive">{photo.error}</span>
-                  )}
-                </li>
-              ))}
-            </ul>
-          )}
-        </Field>
-
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Date (optional)" error={errors.date} htmlFor="date">
-            <Input
-              id="date"
-              type="date"
-              value={fields.date}
-              onChange={(event) =>
-                setFields({ ...fields, date: event.target.value })
-              }
-            />
-          </Field>
-          <Field label="Row (optional)" error={undefined} htmlFor="row">
-            <Input
-              id="row"
-              value={fields.row}
-              onChange={(event) =>
-                setFields({ ...fields, row: event.target.value })
-              }
-            />
-          </Field>
-          <Field
-            label="Seat number (optional)"
-            error={undefined}
-            htmlFor="seat"
-          >
-            <Input
-              id="seat"
-              value={fields.seat}
-              onChange={(event) =>
-                setFields({ ...fields, seat: event.target.value })
-              }
-            />
-          </Field>
-          <Field
-            label="Your name (optional)"
-            error={errors.contributorName}
-            htmlFor="name"
-          >
-            <Input
-              id="name"
-              value={fields.contributorName}
-              onChange={(event) =>
-                setFields({ ...fields, contributorName: event.target.value })
-              }
-              placeholder="Social handle or name"
-            />
-          </Field>
-        </div>
-
-        <Field
-          label="Your link (optional)"
-          error={errors.contributorHref}
-          htmlFor="href"
-        >
-          <Input
-            id="href"
-            type="url"
-            value={fields.contributorHref}
-            onChange={(event) =>
-              setFields({ ...fields, contributorHref: event.target.value })
-            }
-            placeholder="https://"
-          />
-        </Field>
-
-        <Field
-          label="A note about the view (optional)"
-          error={errors.caption}
-          htmlFor="caption"
-        >
-          <textarea
-            id="caption"
-            rows={3}
-            value={fields.caption}
-            onChange={(event) =>
-              setFields({ ...fields, caption: event.target.value })
-            }
-            className="border-input focus-visible:border-ring focus-visible:ring-ring/50 bg-input-bg w-full rounded-md border px-2.5 py-2 text-sm shadow-xs outline-none focus-visible:ring-3"
-          />
-        </Field>
-
-        <div ref={turnstileRef} />
-
-        {errors.form && (
-          <p className="border-destructive/40 bg-destructive/10 text-destructive rounded-md border p-3 text-sm">
-            {errors.form}
+    <>
+      <PageContainer className="has-tabbar flex max-w-2xl flex-col gap-6">
+        <header className="flex flex-col gap-3">
+          <h1 className="text-2xl font-semibold">Share a photo</h1>
+          <p className="text-muted-foreground max-w-prose">
+            Photos help the next person choose a seat. Every contribution is
+            reviewed before it appears, and there is no account to create.
           </p>
-        )}
+        </header>
 
-        <div className="flex flex-col items-start gap-3">
-          <Button type="submit" disabled={sending} className="w-full sm:w-auto">
-            {sending ? "Sending…" : "Submit for review"}
-          </Button>
-          <span className="text-muted-foreground max-w-prose text-sm">
-            Photos are checked, stripped of location data, and reviewed by hand.
-          </span>
-        </div>
-      </form>
-    </PageContainer>
+        <form onSubmit={submit} className="flex flex-col gap-6">
+          <Field label="Section" error={errors.section} htmlFor="section">
+            <select
+              id="section"
+              name="section"
+              value={section}
+              onChange={(event) => setChosenSection(event.target.value)}
+              className="border-input focus-visible:border-ring focus-visible:ring-ring/50 bg-input-bg box-border h-9 w-full max-w-full min-w-0 rounded-md border px-2.5 text-sm shadow-xs outline-none focus-visible:ring-3"
+            >
+              <option value="">Choose a Section</option>
+              {sectionIds.map((id) => (
+                <option key={id} value={id}>
+                  {id}
+                </option>
+              ))}
+            </select>
+          </Field>
+
+          <Field
+            label={`Photos (up to ${MAX_PHOTOS}, ${MAX_PHOTO_BYTES / 1024 / 1024} MB each)`}
+            error={errors.photos}
+            htmlFor="photos"
+          >
+            <input
+              id="photos"
+              type="file"
+              accept="image/jpeg,image/png"
+              multiple
+              onChange={(event) => {
+                addFiles(event.target.files);
+                event.target.value = "";
+              }}
+              className="text-muted-foreground file:bg-muted file:text-foreground hover:file:bg-accent w-full max-w-full min-w-0 text-sm file:mr-3 file:rounded-md file:border-0 file:px-3 file:py-1.5 file:text-sm file:font-medium file:transition-colors"
+            />
+            {photos.length > 0 && (
+              <ul className="mt-2 flex flex-col gap-2">
+                {photos.map((photo, index) => (
+                  <li
+                    key={`${photo.file.name}-${index}`}
+                    className="border-border flex flex-col gap-1 rounded-md border p-2 text-sm"
+                  >
+                    <span className="flex items-center justify-between gap-2">
+                      <span className="truncate">{photo.file.name}</span>
+                      <span className="text-muted-foreground shrink-0">
+                        {photo.status === "uploaded" && "Uploaded"}
+                        {photo.status === "uploading" && `${photo.percent}%`}
+                        {photo.status === "queued" && "Ready"}
+                        {photo.status === "failed" && "Failed"}
+                      </span>
+                    </span>
+                    {(photo.status === "uploading" ||
+                      photo.status === "uploaded") && (
+                      <span className="bg-muted h-1 w-full overflow-hidden rounded-full">
+                        <span
+                          className="bg-primary block h-full transition-[width]"
+                          style={{ width: `${photo.percent}%` }}
+                        />
+                      </span>
+                    )}
+                    {photo.error && (
+                      <span className="text-destructive">{photo.error}</span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Field>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-[repeat(2,minmax(0,1fr))]">
+            <Field label="Date (optional)" error={errors.date} htmlFor="date">
+              <Input
+                id="date"
+                type="date"
+                className="contribute-date"
+                value={fields.date}
+                onChange={(event) =>
+                  setFields({ ...fields, date: event.target.value })
+                }
+              />
+            </Field>
+            <Field label="Row (optional)" error={undefined} htmlFor="row">
+              <Input
+                id="row"
+                value={fields.row}
+                onChange={(event) =>
+                  setFields({ ...fields, row: event.target.value })
+                }
+              />
+            </Field>
+            <Field
+              label="Seat number (optional)"
+              error={undefined}
+              htmlFor="seat"
+            >
+              <Input
+                id="seat"
+                value={fields.seat}
+                onChange={(event) =>
+                  setFields({ ...fields, seat: event.target.value })
+                }
+              />
+            </Field>
+            <Field
+              label="Your name (optional)"
+              error={errors.contributorName}
+              htmlFor="name"
+            >
+              <Input
+                id="name"
+                value={fields.contributorName}
+                onChange={(event) =>
+                  setFields({ ...fields, contributorName: event.target.value })
+                }
+                placeholder="Social handle or name"
+              />
+            </Field>
+          </div>
+
+          <Field
+            label="Your link (optional)"
+            error={errors.contributorHref}
+            htmlFor="href"
+          >
+            <Input
+              id="href"
+              type="url"
+              value={fields.contributorHref}
+              onChange={(event) =>
+                setFields({ ...fields, contributorHref: event.target.value })
+              }
+              placeholder="https://"
+            />
+          </Field>
+
+          <Field
+            label="A note about the view (optional)"
+            error={errors.caption}
+            htmlFor="caption"
+          >
+            <textarea
+              id="caption"
+              rows={3}
+              value={fields.caption}
+              onChange={(event) =>
+                setFields({ ...fields, caption: event.target.value })
+              }
+              className="border-input focus-visible:border-ring focus-visible:ring-ring/50 bg-input-bg box-border w-full max-w-full min-w-0 rounded-md border px-2.5 py-2 text-sm shadow-xs outline-none focus-visible:ring-3"
+            />
+          </Field>
+
+          <div ref={turnstileRef} />
+
+          {errors.form && (
+            <p className="border-destructive/40 bg-destructive/10 text-destructive rounded-md border p-3 text-sm">
+              {errors.form}
+            </p>
+          )}
+
+          <div className="flex flex-col items-start gap-3">
+            <Button
+              type="submit"
+              disabled={sending}
+              className="w-full sm:w-auto"
+            >
+              {sending ? "Sending…" : "Submit for review"}
+            </Button>
+            <span className="text-muted-foreground max-w-prose text-sm">
+              Photos are checked, stripped of location data, and reviewed by
+              hand.
+            </span>
+          </div>
+        </form>
+      </PageContainer>
+      <ContributeTabBar />
+    </>
+  );
+}
+
+function ContributeTabBar() {
+  return (
+    <nav className="tabbar tabbar-fixed" aria-label="App navigation">
+      <Link to="/" className="tab">
+        <span className="tab-icon" aria-hidden="true">
+          <TabIcon name="map" />
+        </span>
+        <span>Map</span>
+      </Link>
+      <Link to="/?sections=1" className="tab">
+        <span className="tab-icon" aria-hidden="true">
+          <TabIcon name="sections" />
+        </span>
+        <span>Sections</span>
+      </Link>
+      <Link
+        to="/contribute"
+        className="tab is-active"
+        aria-current="page"
+        aria-label="Share a photo"
+      >
+        <span className="tab-icon" aria-hidden="true">
+          <TabIcon name="share" />
+        </span>
+        <span>Share</span>
+      </Link>
+    </nav>
   );
 }
 
@@ -431,7 +474,7 @@ function Field({
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-col gap-1.5">
+    <div className="flex min-w-0 flex-col gap-1.5">
       <label htmlFor={htmlFor} className="text-sm font-medium">
         {label}
       </label>
