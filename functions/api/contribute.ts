@@ -122,7 +122,10 @@ export function pullRequestBody(
   submissionId: string,
 ): string {
   const photos = submission.photos
-    .map((key, index) => `${index + 1}. ${photoUrl(key)}`)
+    .map((key, index) => {
+      const url = photoUrl(key);
+      return `[![Photo ${index + 1}](${url})](${url})`;
+    })
     .join("\n");
 
   const details = [
