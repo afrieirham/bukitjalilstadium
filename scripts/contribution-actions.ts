@@ -20,11 +20,6 @@ export type ContributionCommand =
   | { kind: "rotate"; photo: number; direction: RotationDirection }
   | { kind: "delete"; photo: number };
 
-export type CommandParseResult =
-  | { status: "command"; command: ContributionCommand }
-  | { status: "invalid"; reason: string }
-  | { status: "ignored" };
-
 export type CommandListParseResult =
   | { status: "commands"; commands: ContributionCommand[] }
   | { status: "invalid"; reason: string }
@@ -64,19 +59,6 @@ export function parseContributionCommands(
     commands.push(parsed.command);
   }
   return { status: "commands", commands };
-}
-
-/**
- * Single-command compatibility wrapper. Multi-line comments with more than one
- * command are rejected here; the runner uses `parseContributionCommands`.
- */
-export function parseContributionCommand(body: string): CommandParseResult {
-  const parsed = parseContributionCommands(body);
-  if (parsed.status !== "commands") return parsed;
-  if (parsed.commands.length !== 1) {
-    return { status: "invalid", reason: "expected-one-command" };
-  }
-  return { status: "command", command: parsed.commands[0] };
 }
 
 function parseCommandLine(

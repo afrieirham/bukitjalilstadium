@@ -5,8 +5,10 @@ Contribution, without editing R2 objects or checking out the pull request
 branch by hand. Deterministic comment commands on the pull request are handled
 by GitHub Actions: `/rotate <n> left`, `/rotate <n> right`,
 `/rotate <n> 180`, and `/delete <n>`. A comment may hold up to 10 command
-lines; blank lines are ignored, CRLF is normalised, and every non-empty line
-must be valid or the whole comment is rejected with no side effects.
+lines; blank lines are ignored, CRLF is normalised, and a comment whose first
+non-empty line is not a `/` command is treated as ordinary prose and ignored.
+Otherwise every non-empty line must be valid or the whole comment is rejected
+with no side effects.
 
 `<n>` is the contribution file index `data/contributions/<id>/photo-<n>.json`.
 Commands are only accepted on open, same-repo `contribution/*` pull requests
@@ -35,14 +37,16 @@ update the body sequentially with fresh fetches.
 
 An `eyes` reaction marks a comment in progress before any side effect, and a
 terminal `rocket` (all commands succeeded) or `confused` (rejected/usage or any
-command failed) reaction marks it complete. A retry that sees only `eyes`
-resumes the command list safely, skipping positions already applied; a
-workflow rerun that sees a terminal reaction does nothing. A concurrency group
-per pull request serializes comments so two actions cannot race; GitHub keeps
-only one pending run per group, so wait for the terminal reaction before
-posting the next command (a superseded queued command was never applied and
-can be re-commented). A dependency-free preflight checks the parser, PR and
-commenter permission before the workflow installs dependencies.
+handled command failure) reaction marks it complete. A retry that sees only
+`eyes` resumes the command list safely, skipping positions already applied; a
+workflow rerun that sees a terminal reaction does nothing. Unexpected
+infrastructure errors fail the workflow without posting the terminal summary or
+reaction, leaving `eyes` so a rerun resumes from the per-position markers. A
+concurrency group per pull request serializes comments so two actions cannot
+race; GitHub keeps only one pending run per group, so wait for the terminal
+reaction before posting the next command (a superseded queued command was
+never applied and can be re-commented). A dependency-free preflight checks the
+parser, PR and commenter permission before the workflow installs dependencies.
 
 ## Considered Options
 

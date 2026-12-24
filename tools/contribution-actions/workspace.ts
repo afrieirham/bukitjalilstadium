@@ -111,7 +111,10 @@ export class GitBranchWorkspace implements BranchWorkspace {
       .length;
   }
 
-  async fileWasRemovedBy(path: string, actionMarker: string): Promise<boolean> {
+  async fileRemovalOrdinal(
+    path: string,
+    commentId: number,
+  ): Promise<number | null> {
     this.safePath(path);
     const message = git([
       "-C",
@@ -123,9 +126,13 @@ export class GitBranchWorkspace implements BranchWorkspace {
       "--",
       path,
     ]);
-    return message
-      .split("\n")
-      .some((line) => line.trim() === `Contribution-Action: ${actionMarker}`);
+    for (const line of message.split("\n")) {
+      const match = /^Contribution-Action: (\d+):([1-9][0-9]*)$/.exec(
+        line.trim(),
+      );
+      if (match && Number(match[1]) === commentId) return Number(match[2]);
+    }
+    return null;
   }
 
   async close(): Promise<void> {

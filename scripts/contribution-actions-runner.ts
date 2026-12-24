@@ -45,7 +45,7 @@ export interface BranchWorkspace {
     actionMarker: string,
   ): Promise<{ remainingPhotoCount: number }>;
   countContributionPhotos(): Promise<number>;
-  fileWasRemovedBy(path: string, actionMarker: string): Promise<boolean>;
+  fileRemovalOrdinal(path: string, commentId: number): Promise<number | null>;
   close(): Promise<void>;
 }
 
@@ -115,6 +115,14 @@ interface ActionContext extends BaseContext {
   command: ContributionCommand;
   ordinal: number;
 }
+
+type RotateCommand = Extract<ContributionCommand, { kind: "rotate" }>;
+type DeleteCommand = Extract<ContributionCommand, { kind: "delete" }>;
+type ContextFor<Command extends ContributionCommand> = Omit<
+  ActionContext,
+  "command"
+> & { command: Command };
+type CommandPosition = Pick<ActionContext, "command" | "ordinal">;
 
 interface CommandOutcome {
   report: CommandReport;
@@ -202,6 +210,13 @@ export async function runContributionAction(
       if (outcome.report.status !== "succeeded") stopped = true;
     }
 
+    const unexpectedError = outcomes.find(
+      (outcome) => outcome.unexpectedError !== undefined,
+    )?.unexpectedError;
+    // Unexpected infrastructure errors leave only the eyes claim so a workflow
+    // rerun resumes from the per-ordinal markers instead of being terminal.
+    if (unexpectedError !== undefined) throw unexpectedError;
+
     const allSucceeded = outcomes.every(
       (outcome) => outcome.report.status === "succeeded",
     );
@@ -210,11 +225,6 @@ export async function runContributionAction(
       event.commentId,
       allSucceeded ? "rocket" : "confused",
     );
-
-    const unexpectedError = outcomes.find(
-      (outcome) => outcome.unexpectedError !== undefined,
-    )?.unexpectedError;
-    if (unexpectedError !== undefined) throw unexpectedError;
 
     if (parsed.commands.length === 1) {
       const outcome = outcomes[0];
@@ -239,16 +249,26 @@ export async function runContributionAction(
 async function executeCommand(context: ActionContext): Promise<CommandOutcome> {
   const { command, contributionId, eventCommentId, ordinal, workspace } =
     context;
-  const marker = actionMarker(eventCommentId, ordinal);
   const path = contributionPhotoPath(contributionId, command.photo);
   const contents = await workspace.readFile(path);
 
   if (contents === null) {
+    const removalOrdinal = await workspace.fileRemovalOrdinal(
+      path,
+      eventCommentId,
+    );
+    if (command.kind === "delete" && removalOrdinal === ordinal) {
+      return reconcileDelete({ ...context, command }, path);
+    }
     if (
-      command.kind === "delete" &&
-      (await workspace.fileWasRemovedBy(path, marker))
+      command.kind === "rotate" &&
+      removalOrdinal !== null &&
+      removalOrdinal > ordinal
     ) {
-      return reconcileDelete(context, path);
+      return succeeded(
+        context,
+        `Photo ${command.photo} was rotated and then deleted later in this comment.`,
+      );
     }
     return failed(
       context,
@@ -267,17 +287,16 @@ async function executeCommand(context: ActionContext): Promise<CommandOutcome> {
   }
 
   if (command.kind === "rotate") {
-    return rotatePhoto(context, photoKey);
+    return rotatePhoto({ ...context, command }, photoKey);
   }
-  return deletePhoto(context, path, photoKey);
+  return deletePhoto({ ...context, command }, path, photoKey);
 }
 
 async function rotatePhoto(
-  context: ActionContext,
+  context: ContextFor<RotateCommand>,
   photoKey: string,
 ): Promise<CommandOutcome> {
   const { command, ordinal, eventCommentId, deps } = context;
-  if (command.kind !== "rotate") throw new Error("expected a rotate command");
 
   const plan = planRotation(photoKey, command.direction);
   const object = await deps.storage.get(photoKey);
@@ -313,12 +332,11 @@ async function rotatePhoto(
 }
 
 async function deletePhoto(
-  context: ActionContext,
+  context: ContextFor<DeleteCommand>,
   path: string,
   photoKey: string,
 ): Promise<CommandOutcome> {
-  const { command, eventCommentId, ordinal, deps, workspace } = context;
-  if (command.kind !== "delete") throw new Error("expected a delete command");
+  const { eventCommentId, ordinal, deps, workspace } = context;
 
   const removed = await workspace.removeFile(
     path,
@@ -329,11 +347,10 @@ async function deletePhoto(
 }
 
 async function reconcileDelete(
-  context: ActionContext,
+  context: ContextFor<DeleteCommand>,
   path: string,
 ): Promise<CommandOutcome> {
   const { command, pr, deps, workspace } = context;
-  if (command.kind !== "delete") throw new Error("expected a delete command");
 
   const freshPr = await deps.github.getPullRequest(pr.number);
   const body = freshPr.body ?? "";
@@ -347,13 +364,12 @@ async function reconcileDelete(
 }
 
 async function finishDelete(
-  context: ActionContext,
+  context: ContextFor<DeleteCommand>,
   path: string,
   photoKey: string | null,
   remainingPhotoCount: number,
 ): Promise<CommandOutcome> {
   const { command, pr, deps } = context;
-  if (command.kind !== "delete") throw new Error("expected a delete command");
 
   // Fetch the body after pushing so a retry sees the current body rather than
   // the copy read before the side effect.
@@ -383,7 +399,7 @@ async function finishDelete(
 }
 
 function succeeded(
-  context: ActionContext,
+  context: CommandPosition,
   message: string,
   data: Pick<CommandOutcome, "rotate" | "delete"> = {},
 ): CommandOutcome {
@@ -399,7 +415,7 @@ function succeeded(
 }
 
 function failed(
-  context: ActionContext,
+  context: CommandPosition,
   message: string,
   reason: string,
 ): CommandOutcome {
@@ -460,9 +476,14 @@ function formatResultComment(outcomes: CommandOutcome[]): string {
   const succeededCount = reports.filter(
     (report) => report.status === "succeeded",
   ).length;
+  const skippedCount = reports.filter(
+    (report) => report.status === "skipped",
+  ).length;
   const failedReport = reports.find((report) => report.status === "failed");
+  const skippedClause =
+    skippedCount > 0 ? " Remaining commands were skipped:" : "";
   return [
-    `Applied ${succeededCount} of ${reports.length} commands; stopped at command ${failedReport?.ordinal ?? "?"}. Remaining commands were skipped:`,
+    `Applied ${succeededCount} of ${reports.length} commands; stopped at command ${failedReport?.ordinal ?? "?"}.${skippedClause}`,
     ...reports.map((report) => {
       const label = `${report.status === "succeeded" ? "Succeeded" : report.status === "failed" ? "Failed" : "Skipped"} (\`${commandLabel(report.command)}\`)`;
       return `- ${label}: ${report.message}`;

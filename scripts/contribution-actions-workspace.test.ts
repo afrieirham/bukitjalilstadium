@@ -65,13 +65,13 @@ test("the real git workspace reads, removes, commits and pushes a photo file", a
     try {
       expect(await workspace.readFile(PHOTO_1)).toContain(KEY_1);
       expect(await workspace.readFile(`${DIRECTORY}/photo-9.json`)).toBeNull();
-      expect(await workspace.fileWasRemovedBy(PHOTO_1, "9001:1")).toBe(false);
+      expect(await workspace.fileRemovalOrdinal(PHOTO_1, 9001)).toBeNull();
 
       const removed = await workspace.removeFile(PHOTO_1, "9001:1");
       expect(removed.remainingPhotoCount).toBe(1);
       expect(await workspace.countContributionPhotos()).toBe(1);
-      expect(await workspace.fileWasRemovedBy(PHOTO_1, "9001:1")).toBe(true);
-      expect(await workspace.fileWasRemovedBy(PHOTO_1, "9001:2")).toBe(false);
+      expect(await workspace.fileRemovalOrdinal(PHOTO_1, 9001)).toBe(1);
+      expect(await workspace.fileRemovalOrdinal(PHOTO_1, 1111)).toBeNull();
     } finally {
       await workspace.close();
     }

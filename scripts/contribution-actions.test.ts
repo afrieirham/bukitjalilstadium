@@ -26,7 +26,6 @@ import {
   isBotUser,
   MAX_COMMANDS_PER_COMMENT,
   parseContributionBranch,
-  parseContributionCommand,
   parseContributionCommands,
   parseIssueCommentEvent,
   planRotation,
@@ -46,21 +45,21 @@ function photoJson(key: string): string {
 }
 
 test("parses valid single and multi-line reviewer commands", () => {
-  expect(parseContributionCommand("/rotate 1 left")).toEqual({
-    status: "command",
-    command: { kind: "rotate", photo: 1, direction: "left" },
+  expect(parseContributionCommands("/rotate 1 left")).toEqual({
+    status: "commands",
+    commands: [{ kind: "rotate", photo: 1, direction: "left" }],
   });
-  expect(parseContributionCommand("/rotate 2 right")).toEqual({
-    status: "command",
-    command: { kind: "rotate", photo: 2, direction: "right" },
+  expect(parseContributionCommands("/rotate 2 right")).toEqual({
+    status: "commands",
+    commands: [{ kind: "rotate", photo: 2, direction: "right" }],
   });
-  expect(parseContributionCommand("/rotate 12 180")).toEqual({
-    status: "command",
-    command: { kind: "rotate", photo: 12, direction: "180" },
+  expect(parseContributionCommands("/rotate 12 180")).toEqual({
+    status: "commands",
+    commands: [{ kind: "rotate", photo: 12, direction: "180" }],
   });
-  expect(parseContributionCommand("/delete 3")).toEqual({
-    status: "command",
-    command: { kind: "delete", photo: 3 },
+  expect(parseContributionCommands("/delete 3")).toEqual({
+    status: "commands",
+    commands: [{ kind: "delete", photo: 3 }],
   });
 
   expect(
@@ -87,27 +86,27 @@ test("normalises CRLF and ignores blank/whitespace-only lines", () => {
       { kind: "delete", photo: 2 },
     ],
   });
-  expect(parseContributionCommand("  /rotate\t2   left \n")).toEqual({
-    status: "command",
-    command: { kind: "rotate", photo: 2, direction: "left" },
+  expect(parseContributionCommands("  /rotate\t2   left \n")).toEqual({
+    status: "commands",
+    commands: [{ kind: "rotate", photo: 2, direction: "left" }],
   });
-  expect(parseContributionCommand("\n\t/delete   1\n")).toEqual({
-    status: "command",
-    command: { kind: "delete", photo: 1 },
+  expect(parseContributionCommands("\n\t/delete   1\n")).toEqual({
+    status: "commands",
+    commands: [{ kind: "delete", photo: 1 }],
   });
 });
 
 test("ignores ordinary comments instead of replying to them", () => {
-  expect(parseContributionCommand("")).toEqual({ status: "ignored" });
+  expect(parseContributionCommands("")).toEqual({ status: "ignored" });
   expect(parseContributionCommands(" \n \r\n")).toEqual({
     status: "ignored",
   });
-  expect(parseContributionCommand("  Looks good to me  ")).toEqual({
+  expect(parseContributionCommands("  Looks good to me  ")).toEqual({
     status: "ignored",
   });
-  expect(parseContributionCommand("Thanks! /rotate 1 left would work")).toEqual(
-    { status: "ignored" },
-  );
+  expect(
+    parseContributionCommands("Thanks! /rotate 1 left would work"),
+  ).toEqual({ status: "ignored" });
   expect(
     parseContributionCommands(
       "Please apply these:\n/rotate 1 right\n/delete 2",
@@ -138,14 +137,7 @@ test("rejects malformed, multi-command single-line and injection-shaped commands
     expect(parseContributionCommands(body), body).toMatchObject({
       status: "invalid",
     });
-    expect(parseContributionCommand(body), body).toMatchObject({
-      status: "invalid",
-    });
   }
-
-  expect(parseContributionCommand("/rotate 1 left\n/delete 2")).toMatchObject({
-    status: "invalid",
-  });
 });
 
 test("rejects the whole comment if any command line is invalid", () => {
@@ -442,8 +434,17 @@ class FakeWorkspace implements BranchWorkspace {
       /^data\/contributions\/[^/]+\/photo-[1-9][0-9]*\.json$/.test(path),
     ).length;
   }
-  async fileWasRemovedBy(path: string, marker: string): Promise<boolean> {
-    return this.removedMarkers.get(path)?.has(marker) ?? false;
+  async fileRemovalOrdinal(
+    path: string,
+    commentId: number,
+  ): Promise<number | null> {
+    for (const marker of this.removedMarkers.get(path) ?? []) {
+      const [markerComment, markerOrdinal] = marker.split(":");
+      if (Number(markerComment) === commentId && markerOrdinal !== undefined) {
+        return Number(markerOrdinal);
+      }
+    }
+    return null;
   }
   async close(): Promise<void> {
     this.closed = true;
@@ -498,6 +499,7 @@ class FakeStorage implements PendingPhotoStorage {
 class FakeImages implements ImageRotator {
   calls: { bytes: Uint8Array; plan: ReturnType<typeof planRotation> }[] = [];
   events: string[];
+  failOnCall: number | null = null;
 
   constructor(events: string[]) {
     this.events = events;
@@ -507,6 +509,9 @@ class FakeImages implements ImageRotator {
     bytes: Uint8Array,
     plan: ReturnType<typeof planRotation>,
   ): Promise<Uint8Array> {
+    if (this.failOnCall === this.calls.length + 1) {
+      throw new Error("transient image failure");
+    }
     this.calls.push({ bytes, plan });
     this.events.push(`rotate:${plan.clockwiseDegrees}`);
     return new Uint8Array([...bytes].reverse());
@@ -870,6 +875,96 @@ test("multiple deletes in one comment update previews and count sequentially", a
   expect(finalBody).not.toContain(KEY_A);
   expect(finalBody).not.toContain(KEY_B);
   expect(finalBody).toContain(KEY_C);
+  expect(fixture.github.reactions).toEqual(["rocket"]);
+});
+
+test("a retried rotate-then-delete of the same photo treats the rotation as superseded", async () => {
+  const fixture = setup({
+    files: {},
+    pr: pullRequest({ body: bodyForPhotos([KEY_A]) }),
+    claimState: "in-progress",
+  });
+  fixture.workspace.markRemoved(PATH_1, "9001:2");
+
+  const result = await runContributionAction(
+    commentPayload("/rotate 1 right\n/delete 1"),
+    fixture.deps,
+  );
+
+  expect(result).toMatchObject({
+    status: "applied",
+    reports: [
+      { ordinal: 1, status: "succeeded" },
+      { ordinal: 2, status: "succeeded" },
+    ],
+  });
+  expect(fixture.images.calls).toEqual([]);
+  expect(fixture.storage.deletes).toEqual([KEY_A]);
+  expect(fixture.github.bodyUpdates).toHaveLength(1);
+  expect(fixture.github.bodyUpdates[0]).toContain("0 photo(s).");
+  expect(fixture.github.comments[0]).toContain(
+    "Photo 1 was rotated and then deleted later in this comment.",
+  );
+  expect(fixture.github.reactions).toEqual(["rocket"]);
+});
+
+test("delete followed by rotate of the same photo reports the rotate failure", async () => {
+  const fixture = setup();
+
+  const result = await runContributionAction(
+    commentPayload("/delete 1\n/rotate 1 right"),
+    fixture.deps,
+  );
+
+  expect(result).toMatchObject({
+    status: "failed",
+    reports: [
+      { ordinal: 1, status: "succeeded" },
+      { ordinal: 2, status: "failed" },
+    ],
+  });
+  expect(fixture.images.calls).toEqual([]);
+  const comment = fixture.github.comments[0];
+  expect(comment).toContain("Applied 1 of 2 commands; stopped at command 2.");
+  expect(comment).not.toContain("Remaining commands were skipped");
+  expect(comment).toContain("Failed (`/rotate 1 right`)");
+  expect(fixture.github.reactions).toEqual(["confused"]);
+});
+
+test("an unexpected mid-list error leaves eyes and a rerun resumes from completed ordinals", async () => {
+  const fixture = setup();
+  fixture.images.failOnCall = 2;
+
+  await expect(
+    runContributionAction(
+      commentPayload("/rotate 1 right\n/rotate 2 right"),
+      fixture.deps,
+    ),
+  ).rejects.toThrow("transient image failure");
+  expect(fixture.github.comments).toEqual([]);
+  expect(fixture.github.reactions).toEqual([]);
+  expect(fixture.github.claimState).toBe("in-progress");
+  expect(fixture.storage.puts.map((put) => put.key)).toEqual([KEY_A]);
+
+  fixture.images.failOnCall = null;
+  const result = await runContributionAction(
+    commentPayload("/rotate 1 right\n/rotate 2 right"),
+    fixture.deps,
+  );
+
+  expect(result).toMatchObject({
+    status: "applied",
+    reports: [
+      { ordinal: 1, status: "succeeded" },
+      { ordinal: 2, status: "succeeded" },
+    ],
+  });
+  expect(fixture.storage.puts.map((put) => put.key)).toEqual([KEY_A, KEY_B]);
+  expect(fixture.storage.puts[1].options.metadata).toEqual({
+    [ACTION_METADATA_KEY]: "9001:2",
+  });
+  expect(fixture.github.comments).toHaveLength(1);
+  expect(fixture.github.comments[0]).toContain("Applied 2 commands:");
   expect(fixture.github.reactions).toEqual(["rocket"]);
 });
 

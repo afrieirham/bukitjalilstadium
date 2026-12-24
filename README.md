@@ -245,10 +245,14 @@ dynamic.
      /delete 2
      ```
 
-     Every non-empty line must be a valid command or the whole comment is
-     rejected with a usage reply and no side effects. Commands run in written
-     order; the first failed command stops the rest, and one concise result
-     comment lists what succeeded, failed and was skipped.
+     A comment whose first non-empty line is not a `/` command is treated as
+     ordinary prose and ignored. Otherwise, every non-empty line must be a
+     valid command or the whole comment is rejected with a usage reply and no
+     side effects. Commands run in written order; the first failed command
+     stops the rest, and one concise result comment lists what succeeded,
+     failed and was skipped. Handled failures and rejections mark the comment
+     `confused`; unexpected infrastructure errors fail the workflow with `eyes`
+     left in progress so a rerun can resume from the per-position markers.
 
    - **Reject all of it:** close the pull request without merging.
 
