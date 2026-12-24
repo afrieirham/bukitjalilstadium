@@ -185,6 +185,8 @@ tokens, or secret keys.
 | `R2_SECRET_ACCESS_KEY` | GitHub Actions secret / `.dev.vars` | R2 S3 API secret                                                     |
 | `R2_BUCKET`            | GitHub Actions secret / `.dev.vars` | Public photos bucket for watermarking and review rotations           |
 | `R2_ORIGINALS_BUCKET`  | GitHub Actions secret / `.dev.vars` | Private bucket for pristine originals                                |
+| `TELEGRAM_BOT_TOKEN`   | GitHub Actions secret               | Telegram Bot API token for new-Contribution notifications            |
+| `TELEGRAM_CHAT_ID`     | GitHub Actions secret               | Telegram chat that receives new-Contribution notifications           |
 
 Interactive wizards help set these up without hand-editing secret values:
 `scripts/setup-contribute-credentials.sh` (Turnstile, R2, KV, GitHub token,
@@ -332,6 +334,16 @@ triage; it never acts on them.
   the first failure, and post one result summary; `eyes` marks work in progress,
   `rocket` means all succeeded, `confused` means rejected/any failed, and a
   per-PR concurrency group serializes comments. See ADR 0006.
+- **Contribution notifications:** `.github/workflows/notify-contribution.yml`
+  runs on `pull_request` `opened` for `contribution/` head branches in the
+  canonical repository with `contents: read` permissions. It checks out trusted
+  default-branch code and runs `scripts/notify-contribution.ts`, which reads the
+  event JSON from `GITHUB_EVENT_PATH`, extracts the section, photo count,
+  Contribution id and Contributor from the PR body, HTML-escapes untrusted
+  text, and sends a short `sendMessage` with a **Review PR** inline button
+  using `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`. Missing secrets fail with
+  an error naming the missing variables; Telegram API errors log the response
+  body (without the bot token) and fail the job.
 - **Analytics:** Cloudflare Web Analytics is enabled on the Pages project and
   injects its beacon on production only. Umami (`analytics.afrieirham.com`) is
   loaded by `app/components/widget/analytics.tsx` after hydration and only on

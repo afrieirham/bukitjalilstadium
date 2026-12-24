@@ -1,0 +1,34 @@
+name: Notify new contribution
+
+# Sends a short Telegram notification when a Contribution pull request opens.
+# The pull request title/body are untrusted and only read as event JSON by the
+# Node script; the workflow never interpolates them into a shell command.
+on:
+  pull_request:
+    types: [opened]
+
+permissions:
+  contents: read
+
+jobs:
+  notify:
+    if: >
+      github.repository == 'afrieirham/bukitjalilstadium' &&
+      github.event.pull_request.head.repo.full_name == 'afrieirham/bukitjalilstadium' &&
+      startsWith(github.event.pull_request.head.ref, 'contribution/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Send Telegram notification
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: node scripts/notify-contribution.ts
