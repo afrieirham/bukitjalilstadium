@@ -108,9 +108,7 @@ test("ignores ordinary comments instead of replying to them", () => {
     parseContributionCommands("Thanks! /rotate 1 left would work"),
   ).toEqual({ status: "ignored" });
   expect(
-    parseContributionCommands(
-      "Please apply these:\n/rotate 1 right\n/delete 2",
-    ),
+    parseContributionCommands("You can use /rotate 1 right later"),
   ).toEqual({ status: "ignored" });
 });
 
@@ -146,6 +144,9 @@ test("rejects the whole comment if any command line is invalid", () => {
   ).toEqual({ status: "invalid", reason: "malformed-rotate" });
   expect(
     parseContributionCommands("/rotate 1 right\nthanks!\n/delete 2"),
+  ).toEqual({ status: "invalid", reason: "unknown-command" });
+  expect(
+    parseContributionCommands("Please apply:\n/rotate 1 right\n/delete 2"),
   ).toEqual({ status: "invalid", reason: "unknown-command" });
   expect(
     parseContributionCommands("/rotate 1 right\n/delete 2; rm -rf /"),

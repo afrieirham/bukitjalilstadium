@@ -5,9 +5,9 @@ Contribution, without editing R2 objects or checking out the pull request
 branch by hand. Deterministic comment commands on the pull request are handled
 by GitHub Actions: `/rotate <n> left`, `/rotate <n> right`,
 `/rotate <n> 180`, and `/delete <n>`. A comment may hold up to 10 command
-lines; blank lines are ignored, CRLF is normalised, and a comment whose first
-non-empty line is not a `/` command is treated as ordinary prose and ignored.
-Otherwise every non-empty line must be valid or the whole comment is rejected
+lines; blank lines are ignored, CRLF is normalised, and a comment with no line
+starting with `/` is treated as ordinary prose and ignored. If any line starts
+with `/`, every non-empty line must be valid or the whole comment is rejected
 with no side effects.
 
 `<n>` is the contribution file index `data/contributions/<id>/photo-<n>.json`.

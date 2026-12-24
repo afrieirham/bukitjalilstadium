@@ -31,11 +31,10 @@ const PHOTO_NUMBER_TOKEN = /^[1-9][0-9]*$/;
 
 /**
  * Strictly parses a comment containing one or more command lines. Blank and
- * whitespace-only lines are ignored; CRLF is normalised first. A comment whose
- * first non-empty line is not a slash command is an ordinary comment and is
- * ignored. Otherwise every non-empty line must be a complete, recognised
- * command or the whole comment is rejected. Comment text is only ever read as
- * data.
+ * whitespace-only lines are ignored; CRLF is normalised first. A comment with
+ * no line starting with `/` is ordinary prose and is ignored. Otherwise every
+ * non-empty line must be a complete, recognised command or the whole comment
+ * is rejected. Comment text is only ever read as data.
  */
 export function parseContributionCommands(
   body: string,
@@ -47,7 +46,7 @@ export function parseContributionCommands(
     .filter((line) => line.length > 0);
 
   if (lines.length === 0) return { status: "ignored" };
-  if (!lines[0].startsWith("/")) return { status: "ignored" };
+  if (!lines.some((line) => line.startsWith("/"))) return { status: "ignored" };
   if (lines.length > MAX_COMMANDS_PER_COMMENT) {
     return { status: "invalid", reason: "too-many-commands" };
   }

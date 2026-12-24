@@ -15,6 +15,8 @@ import type { BranchWorkspace } from "../../scripts/contribution-actions-runner.
 import { parseContributionBranch } from "../../scripts/contribution-actions.ts";
 import { messageFor } from "../../scripts/errors.ts";
 
+const BOT_EMAIL = "41898282+github-actions[bot]@users.noreply.github.com";
+
 export class GitBranchWorkspace implements BranchWorkspace {
   private readonly directory: string;
   private readonly contributionId: string;
@@ -116,17 +118,21 @@ export class GitBranchWorkspace implements BranchWorkspace {
     commentId: number,
   ): Promise<number | null> {
     this.safePath(path);
-    const message = git([
+    const output = git([
       "-C",
       this.directory,
       "log",
       "--diff-filter=D",
-      "--format=%B",
+      "--format=%ae%x00%B",
       "-1",
       "--",
       path,
-    ]);
-    for (const line of message.split("\n")) {
+    ]).trim();
+    const separator = output.indexOf("\0");
+    if (separator === -1) return null;
+    if (output.slice(0, separator).trim() !== BOT_EMAIL) return null;
+
+    for (const line of output.slice(separator + 1).split("\n")) {
       const match = /^Contribution-Action: (\d+):([1-9][0-9]*)$/.exec(
         line.trim(),
       );

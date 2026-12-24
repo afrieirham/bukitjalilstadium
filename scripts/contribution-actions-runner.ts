@@ -357,14 +357,24 @@ async function deletePhoto(
   path: string,
   photoKey: string,
 ): Promise<CommandOutcome> {
-  const { eventCommentId, ordinal, deps, workspace } = context;
+  const { eventCommentId, ordinal, pr, deps, workspace } = context;
 
   const removed = await workspace.removeFile(
     path,
     actionMarker(eventCommentId, ordinal),
   );
   await deps.storage.delete(photoKey);
-  return finishDelete(context, path, photoKey, removed.remainingPhotoCount);
+
+  // Fetch the body after pushing so a retry sees the current body rather than
+  // the copy read before the side effect.
+  const body = (await deps.github.getPullRequest(pr.number)).body ?? "";
+  return finishDelete(
+    context,
+    path,
+    photoKey,
+    removed.remainingPhotoCount,
+    body,
+  );
 }
 
 async function reconcileDelete(
@@ -373,15 +383,14 @@ async function reconcileDelete(
 ): Promise<CommandOutcome> {
   const { command, pr, deps, workspace } = context;
 
-  const freshPr = await deps.github.getPullRequest(pr.number);
-  const body = freshPr.body ?? "";
+  const body = (await deps.github.getPullRequest(pr.number)).body ?? "";
   const previewKey = photoKeyFromPullRequestBody(body, command.photo);
   if (previewKey !== null) {
     await deps.storage.delete(previewKey);
   }
 
   const remainingPhotoCount = await workspace.countContributionPhotos();
-  return finishDelete(context, path, previewKey, remainingPhotoCount);
+  return finishDelete(context, path, previewKey, remainingPhotoCount, body);
 }
 
 async function finishDelete(
@@ -389,13 +398,10 @@ async function finishDelete(
   path: string,
   photoKey: string | null,
   remainingPhotoCount: number,
+  currentBody: string,
 ): Promise<CommandOutcome> {
   const { command, pr, deps } = context;
 
-  // Fetch the body after pushing so a retry sees the current body rather than
-  // the copy read before the side effect.
-  const freshPr = await deps.github.getPullRequest(pr.number);
-  const currentBody = freshPr.body ?? "";
   const hadPhotoCount = pullRequestBodyHasPhotoCount(currentBody);
   const updatedBody = updatePullRequestBodyForDelete(
     currentBody,

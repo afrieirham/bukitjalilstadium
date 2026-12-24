@@ -245,16 +245,15 @@ dynamic.
      /delete 2
      ```
 
-     A comment whose first non-empty line is not a `/` command is treated as
-     ordinary prose and ignored. Otherwise, every non-empty line must be a
-     valid command or the whole comment is rejected with a usage reply and no
-     side effects. Commands run in written order; the first failed command
-     stops the rest, and one concise result comment lists what succeeded,
-     failed and was skipped. Deleting the same photo twice in one comment
-     treats the later delete as already done. Handled failures and rejections
-     mark the comment `confused`; unexpected infrastructure errors fail the
-     workflow with `eyes` left in progress so a rerun can resume from the
-     per-position markers.
+     A comment with no line starting with `/` is treated as ordinary prose and
+     ignored. If any line starts with `/`, every non-empty line must be a valid
+     command or the whole comment is rejected with a usage reply and no side
+     effects. Commands run in written order; the first failed command stops the
+     rest, and one concise result comment lists what succeeded, failed and was
+     skipped. Deleting the same photo twice in one comment treats the later
+     delete as already done. Handled failures and rejections mark the comment
+     `confused`; unexpected infrastructure errors fail the workflow with `eyes`
+     left in progress so a rerun can resume from the per-position markers.
 
    - **Reject all of it:** close the pull request without merging.
 
@@ -384,9 +383,9 @@ from 41 — 3 critical, 20 high, 18 moderate — and 2 — 1 high, 1 moderate �
 respectively). Key updates include React Router 8.5.5, Vite 8.4.4, Wrangler
 4.175.0, Tailwind CSS 4.3.5, ESLint 10.17.0, typescript-eslint 8.76.0, shadcn
 4.24.1 (with patched `zod`/`ts-morph`), `sharp` 0.35.6 in the watermark tool,
-and `@aws-sdk/client-s3` 3.1192.0. The contribution-actions tool uses the same
-two pinned dependencies. Dependencies are managed with pnpm 12.29.0 and frozen
-lockfiles at the root and in both tools.
+and `@aws-sdk/client-s3` 3.1192.0. `tools/contribution-actions/` also audits at
+**0 vulnerabilities** with the same two locked dependencies. Dependencies are
+managed with pnpm 12.29.0 and frozen lockfiles at the root and in both tools.
 
 Run the audit locally with:
 
