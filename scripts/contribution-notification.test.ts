@@ -240,6 +240,20 @@ test("omits absent fields and escapes a fallback section from the title", () => 
   ]);
 });
 
+test("omits the keyboard when no canonical pull request URL is available", () => {
+  const notification = buildContributionNotification(
+    event({
+      number: null,
+      url: "https://evil.example/phish",
+      repository: null,
+    }),
+  );
+  expect(notification.replyMarkup.inline_keyboard).toEqual([]);
+  const body = buildTelegramSendMessageBody("-100123456", notification);
+  expect(body).not.toHaveProperty("reply_markup");
+  expect(body.text).not.toContain("evil.example");
+});
+
 test("builds an HTML sendMessage body with a disabled link preview", () => {
   const parsed = parsePullRequestOpenedEvent(eventPayload());
   expect(parsed).not.toBeNull();

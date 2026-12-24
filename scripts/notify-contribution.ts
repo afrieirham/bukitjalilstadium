@@ -107,6 +107,12 @@ async function sendTelegramMessage(
   }
 }
 
+function describeError(error: unknown): string {
+  const message = messageFor(error);
+  if (!(error instanceof Error) || error.cause === undefined) return message;
+  return `${message} (${messageFor(error.cause)})`;
+}
+
 function isTelegramOkResponse(body: string): boolean {
   try {
     const parsed = JSON.parse(body) as unknown;
@@ -140,7 +146,7 @@ async function main(): Promise<void> {
 const entryPoint = process.argv[1] ? pathToFileURL(process.argv[1]).href : null;
 if (entryPoint === import.meta.url) {
   main().catch((error: unknown) => {
-    console.error(`notify-contribution: ${messageFor(error)}`);
+    console.error(`notify-contribution: ${describeError(error)}`);
     process.exitCode = 1;
   });
 }

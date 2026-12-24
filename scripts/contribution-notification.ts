@@ -34,7 +34,7 @@ export interface TelegramSendMessageBody {
   text: string;
   parse_mode: "HTML";
   link_preview_options: { is_disabled: true };
-  reply_markup: ContributionNotification["replyMarkup"];
+  reply_markup?: ContributionNotification["replyMarkup"];
 }
 
 const HEADING_PATTERN =
@@ -182,12 +182,13 @@ export function buildTelegramSendMessageBody(
   chatId: string,
   notification: ContributionNotification,
 ): TelegramSendMessageBody {
+  const hasKeyboard = notification.replyMarkup.inline_keyboard.length > 0;
   return {
     chat_id: chatId,
     text: notification.text,
     parse_mode: "HTML",
     link_preview_options: { is_disabled: true },
-    reply_markup: notification.replyMarkup,
+    ...(hasKeyboard ? { reply_markup: notification.replyMarkup } : {}),
   };
 }
 
@@ -213,9 +214,10 @@ function parseInlineCodePrefix(value: string): string | null {
 }
 
 function pullRequestUrl(event: PullRequestOpenedEvent): string | null {
-  if (/^https:\/\//.test(event.url)) return event.url;
-  if (event.repository && event.number !== null) {
-    return `https://github.com/${event.repository}/pull/${event.number}`;
+  const expectedPrefix = `https://github.com/${CANONICAL_REPOSITORY}/pull/`;
+  if (event.url.startsWith(expectedPrefix)) return event.url;
+  if (event.repository === CANONICAL_REPOSITORY && event.number !== null) {
+    return `${expectedPrefix}${event.number}`;
   }
   return null;
 }
