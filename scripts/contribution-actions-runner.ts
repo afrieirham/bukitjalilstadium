@@ -7,45 +7,37 @@
 
 import {
   photoKeyFromPullRequestBody,
+  pullRequestBodyHasPhotoCount,
   updatePullRequestBodyForDelete,
 } from "../functions/lib/pull-request-body.ts";
+import {
+  evaluateReviewerCommand,
+  type ActionPullRequest,
+  type ReviewerCommandGithub,
+} from "./contribution-actions-gate.ts";
 import {
   COMMAND_USAGE,
   contributionPhotoKeyFromJson,
   contributionPhotoPath,
-  isBotUser,
   parseContributionBranch,
-  parseContributionCommand,
-  parseIssueCommentEvent,
   planRotation,
   type ContributionCommand,
   type RotationDirection,
   type RotationPlan,
 } from "./contribution-actions.ts";
 
-/** Object metadata recording which reviewer comment produced the current
- * pending-photo pixels, so a retried rotation is a no-op. */
+export type {
+  ActionPullRequest,
+  CommentClaimState,
+} from "./contribution-actions-gate.ts";
+
+/** Object metadata recording which reviewer comments produced the current
+ * pending-photo pixels, so retried or re-applied commands are no-ops. */
 export const ACTION_METADATA_KEY = "contribution-action-comment";
 
-export type CommentClaimState = "new" | "in-progress" | "completed";
-
-export interface ActionPullRequest {
-  number: number;
-  state: string;
-  merged: boolean;
-  body: string | null;
-  headRef: string;
-  headSha: string;
-  headRepoFullName: string | null;
-  baseRepoFullName: string | null;
-}
-
-export interface GitHubActionGateway {
-  getCommentState(commentId: number): Promise<CommentClaimState>;
+export interface GitHubActionGateway extends ReviewerCommandGithub {
   claimComment(commentId: number): Promise<void>;
   react(commentId: number, content: "rocket" | "confused"): Promise<void>;
-  getPullRequest(pullRequestNumber: number): Promise<ActionPullRequest>;
-  getPermission(username: string): Promise<string>;
   updatePullRequestBody(pullRequestNumber: number, body: string): Promise<void>;
   postComment(pullRequestNumber: number, body: string): Promise<void>;
 }
@@ -103,47 +95,27 @@ export type ContributionActionResult =
     }
   | { status: "rejected"; reason: string };
 
+interface ActionContext {
+  command: ContributionCommand;
+  contributionId: string;
+  pr: ActionPullRequest;
+  eventCommentId: number;
+  deps: ContributionActionDeps;
+  workspace: BranchWorkspace;
+}
+
 export async function runContributionAction(
   payload: unknown,
   deps: ContributionActionDeps,
 ): Promise<ContributionActionResult> {
-  const event = parseIssueCommentEvent(payload);
-  if (!event) return ignored("not-an-issue-comment");
-  if (event.action !== "created") return ignored("not-created");
-  if (!event.isPullRequest) return ignored("not-a-pull-request");
-  if (
-    isBotUser({ login: event.commentAuthor, type: event.commentAuthorType })
-  ) {
-    return ignored("bot");
-  }
+  const gate = await evaluateReviewerCommand(
+    payload,
+    deps.github,
+    deps.repository,
+  );
+  if (gate.status === "ignored") return ignored(gate.reason);
 
-  const parsed = parseContributionCommand(event.commentBody);
-  if (parsed.status === "ignored") return ignored("not-a-command");
-
-  const pr = await deps.github.getPullRequest(event.issueNumber);
-  if (pr.state !== "open" || pr.merged) return ignored("not-open");
-
-  const submissionId = parseContributionBranch(pr.headRef);
-  if (!submissionId) return ignored("not-a-contribution-pr");
-  if (
-    pr.baseRepoFullName !== deps.repository ||
-    pr.headRepoFullName !== deps.repository
-  ) {
-    return ignored("not-same-repo");
-  }
-
-  const actor = event.commentAuthor;
-  const repoOwner = deps.repository.split("/")[0] ?? "";
-  const isOwner = actor.toLowerCase() === repoOwner.toLowerCase();
-  if (!isOwner) {
-    const permission = (await deps.github.getPermission(actor)).toLowerCase();
-    if (permission !== "admin" && permission !== "write") {
-      return ignored("unauthorized");
-    }
-  }
-
-  const claimState = await deps.github.getCommentState(event.commentId);
-  if (claimState === "completed") return ignored("already-processed");
+  const { event, parsed, pr, claimState } = gate;
   if (claimState === "new") {
     // The eyes reaction marks work in progress, so workflow reruns can tell
     // an attempt that never finished from one that already completed.
@@ -166,19 +138,23 @@ export async function runContributionAction(
     await bestEffort(() =>
       deps.github.postComment(
         pr.number,
-        "Could not read the latest head of this pull request; no changes were made. Comment the command again to retry.",
+        "Could not read the latest head of this pull request; no changes were made. Re-run the workflow or comment the command again to retry.",
       ),
     );
     throw error;
   }
 
+  const contributionId = parseContributionBranch(pr.headRef);
+  if (!contributionId) {
+    throw new Error(`not a Contribution branch: ${pr.headRef}`);
+  }
+
   try {
     return await applyCommand({
       command: parsed.command,
-      submissionId,
+      contributionId,
       pr,
       eventCommentId: event.commentId,
-      isRetry: claimState === "in-progress",
       deps,
       workspace,
     });
@@ -187,39 +163,17 @@ export async function runContributionAction(
   }
 }
 
-async function applyCommand({
-  command,
-  submissionId,
-  pr,
-  eventCommentId,
-  isRetry,
-  deps,
-  workspace,
-}: {
-  command: ContributionCommand;
-  submissionId: string;
-  pr: ActionPullRequest;
-  eventCommentId: number;
-  isRetry: boolean;
-  deps: ContributionActionDeps;
-  workspace: BranchWorkspace;
-}): Promise<ContributionActionResult> {
-  const path = contributionPhotoPath(submissionId, command.photo);
+async function applyCommand(
+  context: ActionContext,
+): Promise<ContributionActionResult> {
+  const { command, contributionId, pr, eventCommentId, deps, workspace } =
+    context;
+  const path = contributionPhotoPath(contributionId, command.photo);
   const contents = await workspace.readFile(path);
 
   if (contents === null) {
-    if (
-      command.kind === "delete" &&
-      isRetry &&
-      (await workspace.fileWasRemoved(path))
-    ) {
-      return reconcileDelete({
-        command,
-        pr,
-        eventCommentId,
-        deps,
-        workspace,
-      });
+    if (command.kind === "delete" && (await workspace.fileWasRemoved(path))) {
+      return reconcileDelete(context, path);
     }
     return reject(
       deps,
@@ -242,39 +196,19 @@ async function applyCommand({
   }
 
   if (command.kind === "rotate") {
-    return rotatePhoto({
-      command,
-      photoKey,
-      pr,
-      eventCommentId,
-      deps,
-    });
+    return rotatePhoto(context, photoKey);
   }
 
-  return deletePhoto({
-    command,
-    path,
-    photoKey,
-    pr,
-    eventCommentId,
-    deps,
-    workspace,
-  });
+  return deletePhoto(context, path, photoKey);
 }
 
-async function rotatePhoto({
-  command,
-  photoKey,
-  pr,
-  eventCommentId,
-  deps,
-}: {
-  command: Extract<ContributionCommand, { kind: "rotate" }>;
-  photoKey: string;
-  pr: ActionPullRequest;
-  eventCommentId: number;
-  deps: ContributionActionDeps;
-}): Promise<ContributionActionResult> {
+async function rotatePhoto(
+  context: ActionContext,
+  photoKey: string,
+): Promise<ContributionActionResult> {
+  const { command, pr, eventCommentId, deps } = context;
+  if (command.kind !== "rotate") throw new Error("expected a rotate command");
+
   const plan = planRotation(photoKey, command.direction);
   const object = await deps.storage.get(photoKey);
   if (object === null) {
@@ -287,16 +221,18 @@ async function rotatePhoto({
     );
   }
 
-  const metadata = {
-    ...(object.metadata ?? {}),
-    [ACTION_METADATA_KEY]: String(eventCommentId),
-  };
-  if (object.metadata?.[ACTION_METADATA_KEY] !== String(eventCommentId)) {
+  const appliedIds = appliedCommentIds(object.metadata?.[ACTION_METADATA_KEY]);
+  if (!appliedIds.includes(String(eventCommentId))) {
     const rotated = await deps.images.rotate(object.bytes, plan);
     await deps.storage.put(photoKey, rotated, {
       contentType: object.contentType ?? plan.contentType,
       cacheControl: "no-store",
-      metadata,
+      metadata: {
+        ...(object.metadata ?? {}),
+        [ACTION_METADATA_KEY]: [...appliedIds, String(eventCommentId)].join(
+          ",",
+        ),
+      },
     });
   }
 
@@ -312,95 +248,71 @@ async function rotatePhoto({
   };
 }
 
-async function deletePhoto({
-  command,
-  path,
-  photoKey,
-  pr,
-  eventCommentId,
-  deps,
-  workspace,
-}: {
-  command: Extract<ContributionCommand, { kind: "delete" }>;
-  path: string;
-  photoKey: string;
-  pr: ActionPullRequest;
-  eventCommentId: number;
-  deps: ContributionActionDeps;
-  workspace: BranchWorkspace;
-}): Promise<ContributionActionResult> {
+async function deletePhoto(
+  context: ActionContext,
+  path: string,
+  photoKey: string,
+): Promise<ContributionActionResult> {
+  const { deps, workspace } = context;
+
   const removed = await workspace.removeFile(path);
-
-  // Fetch the body after pushing so a retry sees the current body rather than
-  // the copy read before the side effect.
-  const freshPr = await deps.github.getPullRequest(pr.number);
-  const currentBody = freshPr.body ?? "";
-  const keyForCleanup =
-    photoKeyFromPullRequestBody(currentBody, command.photo) ?? photoKey;
-
-  await deps.storage.delete(keyForCleanup);
-
-  const updatedBody = updatePullRequestBodyForDelete(
-    currentBody,
-    keyForCleanup,
-    removed.remainingPhotoCount,
-  );
-  if (updatedBody !== currentBody) {
-    await deps.github.updatePullRequestBody(pr.number, updatedBody);
-  }
-
-  await deps.github.postComment(
-    pr.number,
-    `Deleted Photo ${command.photo} and removed \`${path}\` from the pull request.`,
-  );
-  await deps.github.react(eventCommentId, "rocket");
-  return {
-    status: "deleted",
-    photo: command.photo,
-    photoKey: keyForCleanup,
-    remainingPhotoCount: removed.remainingPhotoCount,
-  };
+  await deps.storage.delete(photoKey);
+  return finishDelete(context, path, photoKey, removed.remainingPhotoCount);
 }
 
-async function reconcileDelete({
-  command,
-  pr,
-  eventCommentId,
-  deps,
-  workspace,
-}: {
-  command: Extract<ContributionCommand, { kind: "delete" }>;
-  pr: ActionPullRequest;
-  eventCommentId: number;
-  deps: ContributionActionDeps;
-  workspace: BranchWorkspace;
-}): Promise<ContributionActionResult> {
+async function reconcileDelete(
+  context: ActionContext,
+  path: string,
+): Promise<ContributionActionResult> {
+  const { command, pr, deps, workspace } = context;
+  if (command.kind !== "delete") throw new Error("expected a delete command");
+
   const freshPr = await deps.github.getPullRequest(pr.number);
-  const currentBody = freshPr.body ?? "";
-  const previewKey = photoKeyFromPullRequestBody(currentBody, command.photo);
+  const body = freshPr.body ?? "";
+  const previewKey = photoKeyFromPullRequestBody(body, command.photo);
   if (previewKey !== null) {
     await deps.storage.delete(previewKey);
   }
 
   const remainingPhotoCount = await workspace.countContributionPhotos();
+  return finishDelete(context, path, previewKey, remainingPhotoCount, body);
+}
+
+async function finishDelete(
+  context: ActionContext,
+  path: string,
+  photoKey: string | null,
+  remainingPhotoCount: number,
+  knownBody?: string,
+): Promise<ContributionActionResult> {
+  const { command, pr, eventCommentId, deps } = context;
+
+  // Fetch the body after pushing so a retry sees the current body rather than
+  // the copy read before the side effect.
+  const currentBody =
+    knownBody ?? (await deps.github.getPullRequest(pr.number)).body ?? "";
+  const hadPhotoCount = pullRequestBodyHasPhotoCount(currentBody);
   const updatedBody = updatePullRequestBodyForDelete(
     currentBody,
-    previewKey,
+    photoKey,
     remainingPhotoCount,
   );
   if (updatedBody !== currentBody) {
     await deps.github.updatePullRequestBody(pr.number, updatedBody);
   }
 
+  const countNote = hadPhotoCount
+    ? ""
+    : " The PR body no longer has a photo count line; update it manually.";
   await deps.github.postComment(
     pr.number,
-    `Deleted Photo ${command.photo} from the pull request.`,
+    `Deleted Photo ${command.photo} and removed \`${path}\` from the pull request.${countNote}`,
   );
   await deps.github.react(eventCommentId, "rocket");
   return {
     status: "deleted",
     photo: command.photo,
-    photoKey: previewKey,
+    photoKey,
     remainingPhotoCount,
   };
 }
@@ -415,6 +327,14 @@ async function reject(
   await deps.github.postComment(pullRequestNumber, message);
   await deps.github.react(commentId, "confused");
   return { status: "rejected", reason };
+}
+
+function appliedCommentIds(value: string | undefined): string[] {
+  if (!value) return [];
+  return value
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean);
 }
 
 function rotationLabel(direction: RotationDirection): string {

@@ -195,6 +195,10 @@ test("parses issue_comment payloads defensively and detects bots", () => {
   expect(isBotUser({ login: "reviewer", type: "User" })).toBe(false);
 });
 
+function previewUrl(key: string): string {
+  return `https://storage.bukitjalilstadium.com/${key}`;
+}
+
 function bodyForTwoPhotos(): string {
   return pullRequestBody(
     {
@@ -521,6 +525,40 @@ test("a retried rotation sees its R2 marker and never rotates twice", async () =
   expect(fixture.github.reactions).toEqual(["rocket"]);
 });
 
+test("rotation marker keeps earlier comment IDs when later comments rotate", async () => {
+  const fixture = setup();
+  fixture.storage.objects.set(KEY_A, {
+    bytes: new Uint8Array([9, 8, 7]),
+    contentType: "image/jpeg",
+    metadata: { [ACTION_METADATA_KEY]: "1111" },
+  });
+
+  await runContributionAction(
+    commentPayload("/rotate 1 right", { commentId: 9001 }),
+    fixture.deps,
+  );
+  expect(fixture.images.calls.length).toBe(1);
+  expect(fixture.storage.puts[0].options.metadata).toEqual({
+    [ACTION_METADATA_KEY]: "1111,9001",
+  });
+
+  fixture.images.calls = [];
+  fixture.storage.puts = [];
+  fixture.github.comments = [];
+  fixture.github.reactions = [];
+  fixture.github.claimState = "in-progress";
+
+  const result = await runContributionAction(
+    commentPayload("/rotate 1 left", { commentId: 1111 }),
+    fixture.deps,
+  );
+
+  expect(result.status).toBe("rotated");
+  expect(fixture.images.calls).toEqual([]);
+  expect(fixture.storage.puts).toEqual([]);
+  expect(fixture.github.reactions).toEqual(["rocket"]);
+});
+
 test("the exact repository owner may act without a permission hit", async () => {
   const fixture = setup({ permission: "none" });
   const result = await runContributionAction(
@@ -679,6 +717,38 @@ test("delete removes the JSON file, pending upload, and PR body preview/count", 
   expect(fixture.workspace.closed).toBe(true);
 });
 
+test("delete trusts the contribution JSON key over an edited PR body", async () => {
+  const body = bodyForTwoPhotos();
+  const swappedBody = body
+    .replace(`[![Photo 1](${previewUrl(KEY_A)})](${previewUrl(KEY_A)})`, "TEMP")
+    .replace(
+      `[![Photo 2](${previewUrl(KEY_B)})](${previewUrl(KEY_B)})`,
+      `[![Photo 2](${previewUrl(KEY_A)})](${previewUrl(KEY_A)})`,
+    )
+    .replace(
+      "TEMP",
+      `[![Photo 1](${previewUrl(KEY_B)})](${previewUrl(KEY_B)})`,
+    );
+  const fixture = setup({
+    files: { [PATH_1]: photoJson(KEY_B) },
+    pr: pullRequest({ body: swappedBody }),
+  });
+
+  const result = await runContributionAction(
+    commentPayload("/delete 1"),
+    fixture.deps,
+  );
+
+  expect(result).toEqual({
+    status: "deleted",
+    photo: 1,
+    photoKey: KEY_B,
+    remainingPhotoCount: 0,
+  });
+  expect(fixture.storage.deletes).toEqual([KEY_B]);
+  expect(fixture.storage.objects.has(KEY_A)).toBe(true);
+});
+
 test("delete skips the body PATCH when the fetched body is already updated", async () => {
   const originalBody = pullRequestBody(
     {
@@ -702,6 +772,35 @@ test("delete skips the body PATCH when the fetched body is already updated", asy
 
   expect(fixture.storage.deletes).toEqual([KEY_A]);
   expect(fixture.github.bodyUpdates).toEqual([]);
+});
+
+test("delete updates the count even when the PR body heading was edited", async () => {
+  const editedHeading = bodyForTwoPhotos().replace(
+    /^Contribution .*$/m,
+    "Contribution for Section 107, 2 photo(s).",
+  );
+  const fixture = setup({
+    pr: pullRequest({ body: editedHeading }),
+  });
+
+  await runContributionAction(commentPayload("/delete 1"), fixture.deps);
+
+  expect(fixture.github.bodyUpdates.length).toBe(1);
+  expect(fixture.github.bodyUpdates[0]).toContain("1 photo(s).");
+  expect(fixture.github.bodyUpdates[0]).not.toContain(KEY_A);
+});
+
+test("delete tells the reviewer when no photo count line could be found", async () => {
+  const body = bodyForTwoPhotos()
+    .replace(/^Contribution .*$/m, "Contribution for Section 107.")
+    .replace(/^- .*$/gm, "");
+  const fixture = setup({ pr: pullRequest({ body }) });
+
+  await runContributionAction(commentPayload("/delete 1"), fixture.deps);
+
+  expect(fixture.github.comments[0]).toContain(
+    "no longer has a photo count line",
+  );
 });
 
 test("a retried delete reconciles the body after the push already happened", async () => {
@@ -737,7 +836,7 @@ test("a retried delete with the body already updated finishes confirmation", asy
   const fixture = setup({
     files: { [PATH_2]: photoJson(KEY_B) },
     pr: pullRequest({ body }),
-    claimState: "in-progress",
+    claimState: "new",
   });
   fixture.workspace.removedHistory.add(PATH_1);
 

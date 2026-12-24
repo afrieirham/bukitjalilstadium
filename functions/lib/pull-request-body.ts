@@ -69,6 +69,10 @@ export function photoKeyFromPullRequestBody(
   return isPendingPhotoKey(key) ? key : null;
 }
 
+export function pullRequestBodyHasPhotoCount(body: string): boolean {
+  return /\b\d+ photo\(s\)\./.test(body);
+}
+
 /**
  * Removes a rejected photo's preview line and updates the photo count in a
  * Contribution pull request body. Matching is by the exact preview URL so a
@@ -99,18 +103,17 @@ export function updatePullRequestBodyForDelete(
 
   const lines = body.split("\n").filter((line) => !isDeletedPreviewLine(line));
   const joined = lines.join("\n");
+  const heading =
+    /^(Contribution `[^`]+` for \*\*Section [^*]+\*\*, )\d+( photo\(s\)\.)$/m;
 
-  if (
-    !/^Contribution `[^`]+` for \*\*Section [^*]+\*\*, \d+ photo\(s\)\.$/m.test(
-      joined,
-    )
-  ) {
-    return joined;
+  if (heading.test(joined)) {
+    return joined.replace(
+      heading,
+      (_, prefix: string, suffix: string) =>
+        `${prefix}${remainingCount}${suffix}`,
+    );
   }
 
-  return joined.replace(
-    /^(Contribution `[^`]+` for \*\*Section [^*]+\*\*, )\d+( photo\(s\)\.)$/m,
-    (_, prefix: string, suffix: string) =>
-      `${prefix}${remainingCount}${suffix}`,
-  );
+  if (!pullRequestBodyHasPhotoCount(joined)) return joined;
+  return joined.replace(/\b\d+ photo\(s\)\./, `${remainingCount} photo(s).`);
 }

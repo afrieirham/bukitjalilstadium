@@ -26,6 +26,7 @@ import {
 } from "@aws-sdk/client-s3";
 import sharp from "sharp";
 
+import { messageFor } from "../../scripts/errors.ts";
 import {
   isS3NotFound,
   r2ClientConfig,
@@ -213,8 +214,4 @@ function requireEnv(): WatermarkEnv {
     console.error(`watermark: ${messageFor(error)}`);
     process.exit(1);
   }
-}
-
-function messageFor(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }

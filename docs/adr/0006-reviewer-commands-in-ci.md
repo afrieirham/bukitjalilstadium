@@ -11,14 +11,15 @@ Commands are only accepted on open, same-repo `contribution/*` pull requests
 from commenters with write or admin permission on the repository (or the exact
 repository owner); bots and ordinary comments are ignored. The comment body is
 strictly parsed as data by `scripts/contribution-actions.ts` and is never
-interpolated into a shell command. Malformed slash commands receive a short
-usage reply without side effects.
+interpolated into a shell command. Malformed slash commands from an authorized
+commenter receive a short usage reply without side effects.
 
 Rotation downloads the pending R2 object, rotates the pixels clockwise with
 `sharp` (left = 270° clockwise, right = 90°, 180 = 180°), and overwrites the
 same key preserving its content type and `no-store` cache control, so the
 preview URL does not change and the browser refetches it. Object metadata
-records the command comment ID, so a retried rotation is a no-op. Deletion runs
+records the applied command comment IDs, so a retried (or later) command whose
+comment ID is already present is a no-op. Deletion runs
 `git rm` in a temporary worktree of the PR head commit, commits and pushes the
 removal to the PR branch, deletes the pending R2 object, and updates the
 preview list and photo count in the PR body; if a run fails between those
@@ -30,8 +31,10 @@ terminal `rocket` (success) or `confused` (rejection/usage) reaction marks it
 complete. A retry that sees only `eyes` resumes the action safely and finishes
 the confirmation; a workflow rerun that sees a terminal reaction does nothing.
 A concurrency group per pull request serializes commands so two actions cannot
-race. A dependency-free preflight checks the parser, PR and commenter
-permission before the workflow installs dependencies.
+race; GitHub keeps only one pending run per group, so wait for the terminal
+reaction before posting the next command (a superseded queued command was
+never applied and can be re-commented). A dependency-free preflight checks the
+parser, PR and commenter permission before the workflow installs dependencies.
 
 ## Considered Options
 
@@ -54,13 +57,14 @@ permission before the workflow installs dependencies.
 - `.github/workflows/contribution-actions.yml` needs `contents: write`,
   `pull-requests: write` and `issues: write`, and reuses the existing
   `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` and `R2_BUCKET`
-  repository secrets. The R2 token must allow `GetObject` and `PutObject` on
-  the photos bucket.
+  repository secrets. The R2 token must allow `GetObject`, `PutObject` and
+  `DeleteObject` on the photos bucket.
 - Rotation is destructive and accumulative: pending objects have no versioning
   (ADR 0005), so each `/rotate` applies to the current bytes. It is intended
   only for pre-merge pending objects; after merge the watermark Action owns the
-  published object. The object metadata comment-ID marker makes retries
-  idempotent.
+  published object. Object metadata records the applied command comment IDs
+  (comma-separated) so retries and later comments never rotate the same comment
+  twice.
 - Deleting a photo commits to the pull request branch with the Actions token.
   The PR body preview labels stay tied to the original `photo-<n>.json` index,
   so remaining photos keep their existing labels while the count and deleted

@@ -241,16 +241,21 @@ dynamic.
    The `<n>` in a command is the file index in
    `data/contributions/<id>/photo-<n>.json`. Commands only run on same-repo
    `contribution/*` pull requests from a commenter with write/admin permission
-   (or the repo owner); bots and other PRs are ignored. Each comment gets an
-   `eyes` reaction while in progress and a terminal `rocket`/`confused`
-   reaction when finished, with a per-PR concurrency group: a workflow rerun
-   never rotates twice, and a partially completed rotation or delete resumes
-   and reconciles the R2 marker or PR body. Malformed commands receive a short
-   usage reply and cause no side effects; comment text is parsed as data and
-   never interpolated into a shell.
+   (or the repo owner); bots, ordinary comments and other PRs are ignored.
+   Each authorized slash command gets an `eyes` reaction while in progress and
+   a terminal `rocket`/`confused` reaction when finished, with a per-PR
+   concurrency group: a workflow rerun never rotates twice, and a partially
+   completed rotation or delete resumes and reconciles the R2 marker or PR
+   body. Malformed commands from an authorized reviewer receive a short usage
+   reply and cause no side effects; comment text is parsed as data and never
+   interpolated into a shell. GitHub keeps only one pending run per concurrency
+   group, so wait for the terminal reaction before posting the next command; a
+   superseded queued run was never applied and can be re-commented.
 
-4. The pull request and its merge history are the audit trail. Rejected photos
-   remain in R2 until the cleanup endpoint sweeps them.
+4. The pull request and its merge history are the audit trail. Photos rejected
+   with `/delete` are removed from R2 immediately; photos rejected by editing
+   or closing the pull request remain in R2 until the cleanup endpoint sweeps
+   them.
 
 ### Cleanup sweep
 
@@ -273,6 +278,9 @@ The pull request decides each pending photo's fate:
 | Closed without merging          | Deleted (rejected)                                                                    |
 | Merged                          | Published photos kept; photos removed from the PR deleted after a deploy grace period |
 | No pull request knows the photo | Deleted once older than `olderThanDays` (default 30)                                  |
+
+Photos rejected with `/delete` are removed immediately (the sweep is the
+fallback if R2 cleanup fails).
 
 `staleAfterDays` (default 14) reports open submissions waiting too long for
 triage; it never acts on them.

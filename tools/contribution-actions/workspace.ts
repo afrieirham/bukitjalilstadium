@@ -10,30 +10,29 @@ import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
 
 import { CONTRIBUTIONS_DIR } from "../../app/lib/submission.ts";
-import type {
-  ActionPullRequest,
-  BranchWorkspace,
-} from "../../scripts/contribution-actions-runner.ts";
+import type { ActionPullRequest } from "../../scripts/contribution-actions-gate.ts";
+import type { BranchWorkspace } from "../../scripts/contribution-actions-runner.ts";
 import { parseContributionBranch } from "../../scripts/contribution-actions.ts";
+import { messageFor } from "../../scripts/errors.ts";
 
 export class GitBranchWorkspace implements BranchWorkspace {
   private readonly directory: string;
-  private readonly submissionId: string;
+  private readonly contributionId: string;
   private readonly headRef: string;
 
   private constructor(
     directory: string,
-    submissionId: string,
+    contributionId: string,
     headRef: string,
   ) {
     this.directory = directory;
-    this.submissionId = submissionId;
+    this.contributionId = contributionId;
     this.headRef = headRef;
   }
 
   static open(pr: ActionPullRequest): GitBranchWorkspace {
-    const submissionId = parseContributionBranch(pr.headRef);
-    if (!submissionId) {
+    const contributionId = parseContributionBranch(pr.headRef);
+    if (!contributionId) {
       throw new Error(`not a Contribution branch: ${pr.headRef}`);
     }
 
@@ -53,7 +52,7 @@ export class GitBranchWorkspace implements BranchWorkspace {
       throw error;
     }
 
-    return new GitBranchWorkspace(directory, submissionId, pr.headRef);
+    return new GitBranchWorkspace(directory, contributionId, pr.headRef);
   }
 
   async readFile(path: string): Promise<string | null> {
@@ -96,7 +95,7 @@ export class GitBranchWorkspace implements BranchWorkspace {
     const contributionDirectory = join(
       this.directory,
       CONTRIBUTIONS_DIR,
-      this.submissionId,
+      this.contributionId,
     );
     let entries: string[] = [];
     try {
@@ -189,8 +188,4 @@ function isEnoent(error: unknown): boolean {
     "code" in error &&
     (error as { code?: unknown }).code === "ENOENT"
   );
-}
-
-function messageFor(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
