@@ -24,8 +24,10 @@ import {
   contributionPhotoKeyFromJson,
   contributionPhotoPath,
   isBotUser,
+  MAX_COMMANDS_PER_COMMENT,
   parseContributionBranch,
   parseContributionCommand,
+  parseContributionCommands,
   parseIssueCommentEvent,
   planRotation,
 } from "./contribution-actions.ts";
@@ -33,15 +35,17 @@ import { requireR2Environment } from "./r2.ts";
 
 const KEY_A = "pending/11111111-1111-4111-8111-111111111111.jpg";
 const KEY_B = "pending/22222222-2222-4222-8222-222222222222.png";
+const KEY_C = "pending/33333333-3333-4333-8333-333333333333.jpg";
 const SUBMISSION = "c-12345678";
 const PATH_1 = `data/contributions/${SUBMISSION}/photo-1.json`;
 const PATH_2 = `data/contributions/${SUBMISSION}/photo-2.json`;
+const PATH_3 = `data/contributions/${SUBMISSION}/photo-3.json`;
 
 function photoJson(key: string): string {
   return JSON.stringify({ submissionId: SUBMISSION, photo: key });
 }
 
-test("parses valid reviewer commands", () => {
+test("parses valid single and multi-line reviewer commands", () => {
   expect(parseContributionCommand("/rotate 1 left")).toEqual({
     status: "command",
     command: { kind: "rotate", photo: 1, direction: "left" },
@@ -58,9 +62,31 @@ test("parses valid reviewer commands", () => {
     status: "command",
     command: { kind: "delete", photo: 3 },
   });
+
+  expect(
+    parseContributionCommands("/rotate 1 right\n/rotate 3 right\n/delete 2"),
+  ).toEqual({
+    status: "commands",
+    commands: [
+      { kind: "rotate", photo: 1, direction: "right" },
+      { kind: "rotate", photo: 3, direction: "right" },
+      { kind: "delete", photo: 2 },
+    ],
+  });
 });
 
-test("tolerates whitespace around and between command tokens", () => {
+test("normalises CRLF and ignores blank/whitespace-only lines", () => {
+  expect(
+    parseContributionCommands(
+      "\n  /rotate 1 left \r\n\r\n\t/delete 2\t\r\n   \r\n",
+    ),
+  ).toEqual({
+    status: "commands",
+    commands: [
+      { kind: "rotate", photo: 1, direction: "left" },
+      { kind: "delete", photo: 2 },
+    ],
+  });
   expect(parseContributionCommand("  /rotate\t2   left \n")).toEqual({
     status: "command",
     command: { kind: "rotate", photo: 2, direction: "left" },
@@ -73,15 +99,23 @@ test("tolerates whitespace around and between command tokens", () => {
 
 test("ignores ordinary comments instead of replying to them", () => {
   expect(parseContributionCommand("")).toEqual({ status: "ignored" });
+  expect(parseContributionCommands(" \n \r\n")).toEqual({
+    status: "ignored",
+  });
   expect(parseContributionCommand("  Looks good to me  ")).toEqual({
     status: "ignored",
   });
   expect(parseContributionCommand("Thanks! /rotate 1 left would work")).toEqual(
     { status: "ignored" },
   );
+  expect(
+    parseContributionCommands(
+      "Please apply these:\n/rotate 1 right\n/delete 2",
+    ),
+  ).toEqual({ status: "ignored" });
 });
 
-test("rejects malformed, multiple and injection-shaped commands", () => {
+test("rejects malformed, multi-command single-line and injection-shaped commands", () => {
   const invalid = [
     "/rotate 1",
     "/rotate 0 left",
@@ -97,15 +131,49 @@ test("rejects malformed, multiple and injection-shaped commands", () => {
     "/delete 1 extra",
     "/delete 1 && echo pwned",
     "/help",
-    "/rotate 1 left\n/delete 2",
-    "/rotate 1 left\nrm -rf /",
+    "/rotate 1 left /delete 2",
   ];
 
   for (const body of invalid) {
+    expect(parseContributionCommands(body), body).toMatchObject({
+      status: "invalid",
+    });
     expect(parseContributionCommand(body), body).toMatchObject({
       status: "invalid",
     });
   }
+
+  expect(parseContributionCommand("/rotate 1 left\n/delete 2")).toMatchObject({
+    status: "invalid",
+  });
+});
+
+test("rejects the whole comment if any command line is invalid", () => {
+  expect(
+    parseContributionCommands("/rotate 1 right\n/rotate 3 sideways\n/delete 2"),
+  ).toEqual({ status: "invalid", reason: "malformed-rotate" });
+  expect(
+    parseContributionCommands("/rotate 1 right\nthanks!\n/delete 2"),
+  ).toEqual({ status: "invalid", reason: "unknown-command" });
+  expect(
+    parseContributionCommands("/rotate 1 right\n/delete 2; rm -rf /"),
+  ).toEqual({ status: "invalid", reason: "malformed-delete" });
+});
+
+test("caps the number of commands in one comment", () => {
+  const atCap = Array.from(
+    { length: MAX_COMMANDS_PER_COMMENT },
+    (_, index) => `/rotate ${index + 1} right`,
+  ).join("\n");
+  expect(parseContributionCommands(atCap)).toMatchObject({
+    status: "commands",
+  });
+
+  const overCap = `${atCap}\n/delete 1`;
+  expect(parseContributionCommands(overCap)).toEqual({
+    status: "invalid",
+    reason: "too-many-commands",
+  });
 });
 
 test("maps a Contribution branch and photo index to a safe file path", () => {
@@ -199,13 +267,13 @@ function previewUrl(key: string): string {
   return `https://storage.bukitjalilstadium.com/${key}`;
 }
 
-function bodyForTwoPhotos(): string {
+function bodyForPhotos(keys: string[], caption: string | null = null): string {
   return pullRequestBody(
     {
       section: "107",
-      photos: [KEY_A, KEY_B],
+      photos: keys,
       date: "2026-12-13",
-      caption: null,
+      caption,
       row: "CC",
       seat: "24",
       contributor: null,
@@ -214,13 +282,17 @@ function bodyForTwoPhotos(): string {
   );
 }
 
+function bodyForTwoPhotos(): string {
+  return bodyForPhotos([KEY_A, KEY_B]);
+}
+
 test("delete body update removes only the preview, updates count, and is idempotent", () => {
   const body = bodyForTwoPhotos();
 
   const once = updatePullRequestBodyForDelete(body, KEY_A, 1);
-  expect(once).not.toContain("https://storage.bukitjalilstadium.com/" + KEY_A);
+  expect(once).not.toContain(previewUrl(KEY_A));
   expect(once).toContain(
-    "[![Photo 2](https://storage.bukitjalilstadium.com/" + KEY_B + ")]",
+    `[![Photo 2](${previewUrl(KEY_B)})](${previewUrl(KEY_B)})`,
   );
   expect(once).toContain("1 photo(s).");
   expect(once).toContain("- Seat: `24`");
@@ -328,6 +400,7 @@ class FakeGitHub implements GitHubActionGateway {
   }
   async updatePullRequestBody(_number: number, body: string): Promise<void> {
     this.bodyUpdates.push(body);
+    this.pr = { ...this.pr, body };
   }
   async postComment(_number: number, body: string): Promise<void> {
     this.comments.push(body);
@@ -337,20 +410,31 @@ class FakeGitHub implements GitHubActionGateway {
 class FakeWorkspace implements BranchWorkspace {
   files: Map<string, string>;
   removed: string[] = [];
-  removedHistory = new Set<string>();
+  removedMarkers = new Map<string, Set<string>>();
   closed = false;
+  events: string[];
 
-  constructor(files: Record<string, string>) {
+  constructor(files: Record<string, string>, events: string[]) {
     this.files = new Map(Object.entries(files));
+    this.events = events;
+  }
+  markRemoved(path: string, marker: string): void {
+    const markers = this.removedMarkers.get(path) ?? new Set<string>();
+    markers.add(marker);
+    this.removedMarkers.set(path, markers);
   }
   async readFile(path: string): Promise<string | null> {
     return this.files.get(path) ?? null;
   }
-  async removeFile(path: string): Promise<{ remainingPhotoCount: number }> {
+  async removeFile(
+    path: string,
+    marker: string,
+  ): Promise<{ remainingPhotoCount: number }> {
     if (!this.files.has(path)) throw new Error("missing file");
     this.files.delete(path);
     this.removed.push(path);
-    this.removedHistory.add(path);
+    this.markRemoved(path, marker);
+    this.events.push(`remove:${path}`);
     return { remainingPhotoCount: await this.countContributionPhotos() };
   }
   async countContributionPhotos(): Promise<number> {
@@ -358,8 +442,8 @@ class FakeWorkspace implements BranchWorkspace {
       /^data\/contributions\/[^/]+\/photo-[1-9][0-9]*\.json$/.test(path),
     ).length;
   }
-  async fileWasRemoved(path: string): Promise<boolean> {
-    return this.removedHistory.has(path);
+  async fileWasRemovedBy(path: string, marker: string): Promise<boolean> {
+    return this.removedMarkers.get(path)?.has(marker) ?? false;
   }
   async close(): Promise<void> {
     this.closed = true;
@@ -378,6 +462,11 @@ class FakeStorage implements PendingPhotoStorage {
     };
   }[] = [];
   deletes: string[] = [];
+  events: string[];
+
+  constructor(events: string[]) {
+    this.events = events;
+  }
 
   async get(key: string): Promise<PendingPhotoObject | null> {
     return this.objects.get(key) ?? null;
@@ -392,6 +481,7 @@ class FakeStorage implements PendingPhotoStorage {
     },
   ): Promise<void> {
     this.puts.push({ key, bytes, options });
+    this.events.push(`put:${key}`);
     this.objects.set(key, {
       bytes,
       contentType: options.contentType,
@@ -400,17 +490,25 @@ class FakeStorage implements PendingPhotoStorage {
   }
   async delete(key: string): Promise<void> {
     this.deletes.push(key);
+    this.events.push(`delete:${key}`);
     this.objects.delete(key);
   }
 }
 
 class FakeImages implements ImageRotator {
   calls: { bytes: Uint8Array; plan: ReturnType<typeof planRotation> }[] = [];
+  events: string[];
+
+  constructor(events: string[]) {
+    this.events = events;
+  }
+
   async rotate(
     bytes: Uint8Array,
     plan: ReturnType<typeof planRotation>,
   ): Promise<Uint8Array> {
     this.calls.push({ bytes, plan });
+    this.events.push(`rotate:${plan.clockwiseDegrees}`);
     return new Uint8Array([...bytes].reverse());
   }
 }
@@ -429,12 +527,13 @@ function setup({
   permission?: string;
   claimState?: CommentClaimState;
 } = {}) {
+  const events: string[] = [];
   const github = new FakeGitHub();
   github.pr = pr;
   github.permission = permission;
   github.claimState = claimState;
-  const workspace = new FakeWorkspace(files);
-  const storage = new FakeStorage();
+  const workspace = new FakeWorkspace(files, events);
+  const storage = new FakeStorage(events);
   storage.objects.set(KEY_A, {
     bytes: new Uint8Array([1, 2, 3]),
     contentType: "image/jpeg",
@@ -445,7 +544,12 @@ function setup({
     contentType: "image/png",
     metadata: null,
   });
-  const images = new FakeImages();
+  storage.objects.set(KEY_C, {
+    bytes: new Uint8Array([7, 8, 9]),
+    contentType: "image/jpeg",
+    metadata: null,
+  });
+  const images = new FakeImages(events);
   let workspaceOpened = false;
   let workspaceFactory: (
     pr: ActionPullRequest,
@@ -466,6 +570,7 @@ function setup({
     workspace,
     storage,
     images,
+    events,
     get workspaceOpened() {
       return workspaceOpened;
     },
@@ -495,7 +600,7 @@ test("a write-permission reviewer rotates the pending photo in place", async () 
   expect(fixture.storage.puts[0].options).toMatchObject({
     contentType: "image/jpeg",
     cacheControl: "no-store",
-    metadata: { [ACTION_METADATA_KEY]: "9001" },
+    metadata: { [ACTION_METADATA_KEY]: "9001:1" },
   });
   expect(Array.from(fixture.storage.puts[0].bytes)).toEqual([3, 2, 1]);
   expect(fixture.github.comments.join("\n")).toContain("Photo 1");
@@ -504,12 +609,12 @@ test("a write-permission reviewer rotates the pending photo in place", async () 
   expect(fixture.workspace.closed).toBe(true);
 });
 
-test("a retried rotation sees its R2 marker and never rotates twice", async () => {
+test("a retried rotation sees its per-ordinal R2 marker and never rotates twice", async () => {
   const fixture = setup({ claimState: "in-progress" });
   fixture.storage.objects.set(KEY_A, {
     bytes: new Uint8Array([9, 8, 7]),
     contentType: "image/jpeg",
-    metadata: { [ACTION_METADATA_KEY]: "9001" },
+    metadata: { [ACTION_METADATA_KEY]: "1111,9001:1" },
   });
 
   const result = await runContributionAction(
@@ -525,7 +630,27 @@ test("a retried rotation sees its R2 marker and never rotates twice", async () =
   expect(fixture.github.reactions).toEqual(["rocket"]);
 });
 
-test("rotation marker keeps earlier comment IDs when later comments rotate", async () => {
+test("rotation markers are keyed by ordinal, not just comment ID", async () => {
+  const fixture = setup();
+  fixture.storage.objects.set(KEY_A, {
+    bytes: new Uint8Array([9, 8, 7]),
+    contentType: "image/jpeg",
+    metadata: { [ACTION_METADATA_KEY]: "9001:2" },
+  });
+
+  const result = await runContributionAction(
+    commentPayload("/rotate 1 right"),
+    fixture.deps,
+  );
+
+  expect(result.status).toBe("rotated");
+  expect(fixture.images.calls.length).toBe(1);
+  expect(fixture.storage.puts[0].options.metadata).toEqual({
+    [ACTION_METADATA_KEY]: "9001:2,9001:1",
+  });
+});
+
+test("rotation marker keeps earlier tokens when later comments rotate", async () => {
   const fixture = setup();
   fixture.storage.objects.set(KEY_A, {
     bytes: new Uint8Array([9, 8, 7]),
@@ -539,7 +664,7 @@ test("rotation marker keeps earlier comment IDs when later comments rotate", asy
   );
   expect(fixture.images.calls.length).toBe(1);
   expect(fixture.storage.puts[0].options.metadata).toEqual({
-    [ACTION_METADATA_KEY]: "1111,9001",
+    [ACTION_METADATA_KEY]: "1111,9001:1",
   });
 
   fixture.images.calls = [];
@@ -557,6 +682,245 @@ test("rotation marker keeps earlier comment IDs when later comments rotate", asy
   expect(fixture.images.calls).toEqual([]);
   expect(fixture.storage.puts).toEqual([]);
   expect(fixture.github.reactions).toEqual(["rocket"]);
+});
+
+test("multi-line comments execute commands sequentially in written order", async () => {
+  const fixture = setup({
+    files: {
+      [PATH_1]: photoJson(KEY_A),
+      [PATH_2]: photoJson(KEY_B),
+      [PATH_3]: photoJson(KEY_C),
+    },
+    pr: pullRequest({ body: bodyForPhotos([KEY_A, KEY_B, KEY_C]) }),
+  });
+
+  const result = await runContributionAction(
+    commentPayload("/rotate 1 right\n/rotate 3 right\n/delete 2"),
+    fixture.deps,
+  );
+
+  expect(result).toMatchObject({
+    status: "applied",
+    reports: [
+      { ordinal: 1, status: "succeeded" },
+      { ordinal: 2, status: "succeeded" },
+      { ordinal: 3, status: "succeeded" },
+    ],
+  });
+  expect(fixture.events).toEqual([
+    "rotate:90",
+    `put:${KEY_A}`,
+    "rotate:90",
+    `put:${KEY_C}`,
+    `remove:${PATH_2}`,
+    `delete:${KEY_B}`,
+  ]);
+  expect(fixture.storage.puts[0].options.metadata).toEqual({
+    [ACTION_METADATA_KEY]: "9001:1",
+  });
+  expect(fixture.storage.puts[1].options.metadata).toEqual({
+    [ACTION_METADATA_KEY]: "9001:2",
+  });
+  expect(fixture.github.bodyUpdates).toHaveLength(1);
+  expect(fixture.github.bodyUpdates[0]).toContain("2 photo(s).");
+  expect(fixture.github.bodyUpdates[0]).not.toContain(KEY_B);
+  expect(fixture.github.bodyUpdates[0]).toContain(KEY_A);
+  expect(fixture.github.bodyUpdates[0]).toContain(KEY_C);
+  expect(fixture.github.comments[0]).toContain("Applied 3 commands:");
+  expect(fixture.github.comments[0]).toContain("Rotated Photo 1");
+  expect(fixture.github.comments[0]).toContain("Rotated Photo 3");
+  expect(fixture.github.comments[0]).toContain("Deleted Photo 2");
+  expect(fixture.github.reactions).toEqual(["rocket"]);
+});
+
+test("a failed command stops the rest, reports each outcome, and reacts confused", async () => {
+  const fixture = setup({
+    files: {
+      [PATH_1]: photoJson(KEY_A),
+      [PATH_2]: photoJson(KEY_B),
+      [PATH_3]: photoJson(KEY_C),
+    },
+    pr: pullRequest({ body: bodyForPhotos([KEY_A, KEY_B, KEY_C]) }),
+  });
+  fixture.storage.objects.delete(KEY_C);
+
+  const result = await runContributionAction(
+    commentPayload("/rotate 1 right\n/rotate 3 right\n/delete 2"),
+    fixture.deps,
+  );
+
+  expect(result).toMatchObject({
+    status: "failed",
+    reports: [
+      { ordinal: 1, status: "succeeded" },
+      { ordinal: 2, status: "failed" },
+      { ordinal: 3, status: "skipped" },
+    ],
+  });
+  expect(fixture.storage.puts.map((put) => put.key)).toEqual([KEY_A]);
+  expect(fixture.storage.deletes).toEqual([]);
+  expect(fixture.workspace.removed).toEqual([]);
+  const comment = fixture.github.comments[0];
+  expect(comment).toContain("Applied 1 of 3 commands; stopped at command 2");
+  expect(comment).toContain("Succeeded (`/rotate 1 right`)");
+  expect(comment).toContain("Failed (`/rotate 3 right`)");
+  expect(comment).toContain("pending upload was not found");
+  expect(comment).toContain("Skipped (`/delete 2`)");
+  expect(fixture.github.reactions).toEqual(["confused"]);
+});
+
+test("invalid line rejects the whole comment with usage and no side effects", async () => {
+  const fixture = setup();
+  const result = await runContributionAction(
+    commentPayload("/rotate 1 right\n/rotate 3 sideways\n/delete 2"),
+    fixture.deps,
+  );
+
+  expect(result).toEqual({ status: "usage", reason: "malformed-rotate" });
+  expect(fixture.workspaceOpened).toBe(false);
+  expect(fixture.storage.puts).toEqual([]);
+  expect(fixture.storage.deletes).toEqual([]);
+  expect(fixture.github.comments).toEqual([
+    `Not a valid reviewer command. ${COMMAND_USAGE}`,
+  ]);
+  expect(fixture.github.reactions).toEqual(["confused"]);
+});
+
+test("the command cap rejects the whole comment before any side effect", async () => {
+  const fixture = setup();
+  const body = `${Array.from(
+    { length: MAX_COMMANDS_PER_COMMENT + 1 },
+    (_, index) => `/rotate ${index + 1} right`,
+  ).join("\n")}`;
+  const result = await runContributionAction(
+    commentPayload(body),
+    fixture.deps,
+  );
+
+  expect(result).toEqual({ status: "usage", reason: "too-many-commands" });
+  expect(fixture.workspaceOpened).toBe(false);
+  expect(fixture.storage.puts).toEqual([]);
+  expect(fixture.github.reactions).toEqual(["confused"]);
+});
+
+test("a retried multi-command comment skips completed ordinals and runs the rest", async () => {
+  const fixture = setup({
+    files: {
+      [PATH_1]: photoJson(KEY_A),
+      [PATH_2]: photoJson(KEY_B),
+    },
+    claimState: "in-progress",
+  });
+  fixture.storage.objects.set(KEY_A, {
+    bytes: new Uint8Array([9, 8, 7]),
+    contentType: "image/jpeg",
+    metadata: { [ACTION_METADATA_KEY]: "9001:1" },
+  });
+
+  const result = await runContributionAction(
+    commentPayload("/rotate 1 right\n/rotate 2 right"),
+    fixture.deps,
+  );
+
+  expect(result).toMatchObject({
+    status: "applied",
+    reports: [
+      { ordinal: 1, status: "succeeded" },
+      { ordinal: 2, status: "succeeded" },
+    ],
+  });
+  expect(fixture.images.calls.length).toBe(1);
+  expect(fixture.storage.puts.map((put) => put.key)).toEqual([KEY_B]);
+  expect(fixture.storage.puts[0].options.metadata).toEqual({
+    [ACTION_METADATA_KEY]: "9001:2",
+  });
+  expect(fixture.github.reactions).toEqual(["rocket"]);
+});
+
+test("multiple deletes in one comment update previews and count sequentially", async () => {
+  const fixture = setup({
+    files: {
+      [PATH_1]: photoJson(KEY_A),
+      [PATH_2]: photoJson(KEY_B),
+      [PATH_3]: photoJson(KEY_C),
+    },
+    pr: pullRequest({
+      body: bodyForPhotos([KEY_A, KEY_B, KEY_C]),
+    }),
+  });
+
+  const result = await runContributionAction(
+    commentPayload("/delete 1\n/delete 2"),
+    fixture.deps,
+  );
+
+  expect(result).toMatchObject({
+    status: "applied",
+    reports: [
+      { ordinal: 1, status: "succeeded" },
+      { ordinal: 2, status: "succeeded" },
+    ],
+  });
+  expect(fixture.workspace.removed).toEqual([PATH_1, PATH_2]);
+  expect(fixture.storage.deletes).toEqual([KEY_A, KEY_B]);
+  expect(fixture.github.bodyUpdates).toHaveLength(2);
+  expect(fixture.github.bodyUpdates[0]).toContain("2 photo(s).");
+  expect(fixture.github.bodyUpdates[1]).toContain("1 photo(s).");
+  const finalBody = fixture.github.bodyUpdates[1];
+  expect(finalBody).not.toContain(KEY_A);
+  expect(finalBody).not.toContain(KEY_B);
+  expect(finalBody).toContain(KEY_C);
+  expect(fixture.github.reactions).toEqual(["rocket"]);
+});
+
+test("delete reconciliation after a push resumes remaining commands and updates body once", async () => {
+  const bodyAfterFirst = updatePullRequestBodyForDelete(
+    bodyForPhotos([KEY_A, KEY_B]),
+    KEY_A,
+    1,
+  );
+  const fixture = setup({
+    files: { [PATH_2]: photoJson(KEY_B) },
+    pr: pullRequest({ body: bodyAfterFirst }),
+    claimState: "in-progress",
+  });
+  fixture.workspace.markRemoved(PATH_1, "9001:1");
+
+  const result = await runContributionAction(
+    commentPayload("/delete 1\n/rotate 2 right"),
+    fixture.deps,
+  );
+
+  expect(result).toMatchObject({
+    status: "applied",
+    reports: [
+      { ordinal: 1, status: "succeeded" },
+      { ordinal: 2, status: "succeeded" },
+    ],
+  });
+  expect(fixture.workspace.removed).toEqual([]);
+  expect(fixture.storage.deletes).toEqual([]);
+  expect(fixture.storage.puts.map((put) => put.key)).toEqual([KEY_B]);
+  expect(fixture.storage.puts[0].options.metadata).toEqual({
+    [ACTION_METADATA_KEY]: "9001:2",
+  });
+  expect(fixture.github.bodyUpdates).toEqual([]);
+  expect(fixture.github.reactions).toEqual(["rocket"]);
+});
+
+test("a fresh delete of a path removed by a different ordinal is reported not found", async () => {
+  const fixture = setup({ files: {} });
+  fixture.workspace.markRemoved(PATH_1, "9001:2");
+
+  const result = await runContributionAction(
+    commentPayload("/delete 1"),
+    fixture.deps,
+  );
+
+  expect(result).toEqual({ status: "rejected", reason: "photo-not-found" });
+  expect(fixture.storage.deletes).toEqual([]);
+  expect(fixture.github.comments[0]).toContain("Photo 1 was not found");
+  expect(fixture.github.reactions).toEqual(["confused"]);
 });
 
 test("the exact repository owner may act without a permission hit", async () => {
@@ -750,18 +1114,7 @@ test("delete trusts the contribution JSON key over an edited PR body", async () 
 });
 
 test("delete skips the body PATCH when the fetched body is already updated", async () => {
-  const originalBody = pullRequestBody(
-    {
-      section: "107",
-      photos: [KEY_A],
-      date: null,
-      caption: null,
-      row: null,
-      seat: null,
-      contributor: null,
-    },
-    SUBMISSION,
-  );
+  const originalBody = bodyForPhotos([KEY_A]);
   const alreadyUpdated = updatePullRequestBodyForDelete(originalBody, KEY_A, 0);
   const fixture = setup({
     files: { [PATH_1]: photoJson(KEY_A) },
@@ -791,18 +1144,7 @@ test("delete updates the count even when the PR body heading was edited", async 
 });
 
 test("delete does not rewrite a caption that looks like a photo count", async () => {
-  const body = pullRequestBody(
-    {
-      section: "107",
-      photos: [KEY_A, KEY_B],
-      date: "2026-12-13",
-      caption: "3 photo(s).",
-      row: "CC",
-      seat: "24",
-      contributor: null,
-    },
-    SUBMISSION,
-  )
+  const body = bodyForPhotos([KEY_A, KEY_B], "3 photo(s).")
     .replace(/^Contribution .*$/m, "Contribution for Section 107.")
     .replace(/^- .*$/gm, "");
   const fixture = setup({ pr: pullRequest({ body }) });
@@ -817,13 +1159,13 @@ test("delete does not rewrite a caption that looks like a photo count", async ()
   );
 });
 
-test("a retried delete reconciles the body after the push already happened", async () => {
+test("delete reconciliation after a push updates the body and finishes confirmation", async () => {
   const fixture = setup({
     files: { [PATH_2]: photoJson(KEY_B) },
     pr: pullRequest({ body: bodyForTwoPhotos() }),
     claimState: "in-progress",
   });
-  fixture.workspace.removedHistory.add(PATH_1);
+  fixture.workspace.markRemoved(PATH_1, "9001:1");
 
   const result = await runContributionAction(
     commentPayload("/delete 1"),
@@ -850,9 +1192,9 @@ test("a retried delete with the body already updated finishes confirmation", asy
   const fixture = setup({
     files: { [PATH_2]: photoJson(KEY_B) },
     pr: pullRequest({ body }),
-    claimState: "new",
+    claimState: "in-progress",
   });
-  fixture.workspace.removedHistory.add(PATH_1);
+  fixture.workspace.markRemoved(PATH_1, "9001:1");
 
   const result = await runContributionAction(
     commentPayload("/delete 1"),

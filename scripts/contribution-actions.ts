@@ -10,8 +10,9 @@
 
 import { CONTRIBUTIONS_DIR, isPendingPhotoKey } from "../app/lib/submission.ts";
 
-export const COMMAND_USAGE =
-  "Use `/rotate <n> left`, `/rotate <n> right`, `/rotate <n> 180`, or `/delete <n>`, one command per comment.";
+export const MAX_COMMANDS_PER_COMMENT = 10;
+
+export const COMMAND_USAGE = `Use one command per line: \`/rotate <n> left\`, \`/rotate <n> right\`, \`/rotate <n> 180\`, or \`/delete <n>\` (up to ${MAX_COMMANDS_PER_COMMENT} commands).`;
 
 export type RotationDirection = "left" | "right" | "180";
 
@@ -24,52 +25,89 @@ export type CommandParseResult =
   | { status: "invalid"; reason: string }
   | { status: "ignored" };
 
+export type CommandListParseResult =
+  | { status: "commands"; commands: ContributionCommand[] }
+  | { status: "invalid"; reason: string }
+  | { status: "ignored" };
+
 const SUBMISSION_ID = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
 const CONTRIBUTION_BRANCH = /^contribution\/([A-Za-z0-9][A-Za-z0-9_-]*)$/;
 const PHOTO_NUMBER_TOKEN = /^[1-9][0-9]*$/;
 
 /**
- * Strictly parses one reviewer command. Comment text is only ever read as
- * data: anything that is not a complete, recognised command is refused rather
- * than passed to a shell or interpolated into a message.
+ * Strictly parses a comment containing one or more command lines. Blank and
+ * whitespace-only lines are ignored; CRLF is normalised first. A comment whose
+ * first non-empty line is not a slash command is an ordinary comment and is
+ * ignored. Otherwise every non-empty line must be a complete, recognised
+ * command or the whole comment is rejected. Comment text is only ever read as
+ * data.
  */
-export function parseContributionCommand(body: string): CommandParseResult {
-  const trimmed = body.trim();
-  if (!trimmed.startsWith("/")) return { status: "ignored" };
+export function parseContributionCommands(
+  body: string,
+): CommandListParseResult {
+  const lines = body
+    .replace(/\r\n?/g, "\n")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
 
-  if (/[\r\n]/.test(trimmed)) {
-    return { status: "invalid", reason: "expected-one-command" };
+  if (lines.length === 0) return { status: "ignored" };
+  if (!lines[0].startsWith("/")) return { status: "ignored" };
+  if (lines.length > MAX_COMMANDS_PER_COMMENT) {
+    return { status: "invalid", reason: "too-many-commands" };
   }
 
-  const tokens = trimmed.split(/\s+/);
+  const commands: ContributionCommand[] = [];
+  for (const line of lines) {
+    const parsed = parseCommandLine(line);
+    if (!parsed.ok) return { status: "invalid", reason: parsed.reason };
+    commands.push(parsed.command);
+  }
+  return { status: "commands", commands };
+}
+
+/**
+ * Single-command compatibility wrapper. Multi-line comments with more than one
+ * command are rejected here; the runner uses `parseContributionCommands`.
+ */
+export function parseContributionCommand(body: string): CommandParseResult {
+  const parsed = parseContributionCommands(body);
+  if (parsed.status !== "commands") return parsed;
+  if (parsed.commands.length !== 1) {
+    return { status: "invalid", reason: "expected-one-command" };
+  }
+  return { status: "command", command: parsed.commands[0] };
+}
+
+function parseCommandLine(
+  line: string,
+): { ok: true; command: ContributionCommand } | { ok: false; reason: string } {
+  const tokens = line.split(/\s+/);
 
   if (tokens[0] === "/rotate") {
     if (tokens.length !== 3) {
-      return { status: "invalid", reason: "malformed-rotate" };
+      return { ok: false, reason: "malformed-rotate" };
     }
     const photo = parsePhotoNumber(tokens[1]);
     const direction = parseDirection(tokens[2]);
     if (photo === null || direction === null) {
-      return { status: "invalid", reason: "malformed-rotate" };
+      return { ok: false, reason: "malformed-rotate" };
     }
-    return {
-      status: "command",
-      command: { kind: "rotate", photo, direction },
-    };
+    return { ok: true, command: { kind: "rotate", photo, direction } };
   }
 
   if (tokens[0] === "/delete") {
     if (tokens.length !== 2) {
-      return { status: "invalid", reason: "malformed-delete" };
+      return { ok: false, reason: "malformed-delete" };
     }
     const photo = parsePhotoNumber(tokens[1]);
     if (photo === null) {
-      return { status: "invalid", reason: "malformed-delete" };
+      return { ok: false, reason: "malformed-delete" };
     }
-    return { status: "command", command: { kind: "delete", photo } };
+    return { ok: true, command: { kind: "delete", photo } };
   }
 
-  return { status: "invalid", reason: "unknown-command" };
+  return { ok: false, reason: "unknown-command" };
 }
 
 function parsePhotoNumber(token: string | undefined): number | null {

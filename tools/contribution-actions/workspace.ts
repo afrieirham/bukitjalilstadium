@@ -65,7 +65,10 @@ export class GitBranchWorkspace implements BranchWorkspace {
     }
   }
 
-  async removeFile(path: string): Promise<{ remainingPhotoCount: number }> {
+  async removeFile(
+    path: string,
+    actionMarker: string,
+  ): Promise<{ remainingPhotoCount: number }> {
     this.safePath(path);
 
     git(["-C", this.directory, "rm", "--", path]);
@@ -78,7 +81,7 @@ export class GitBranchWorkspace implements BranchWorkspace {
       "user.email=41898282+github-actions[bot]@users.noreply.github.com",
       "commit",
       "-m",
-      `Remove ${path}`,
+      `Remove ${path}\n\nContribution-Action: ${actionMarker}`,
     ]);
     git([
       "-C",
@@ -108,19 +111,21 @@ export class GitBranchWorkspace implements BranchWorkspace {
       .length;
   }
 
-  async fileWasRemoved(path: string): Promise<boolean> {
+  async fileWasRemovedBy(path: string, actionMarker: string): Promise<boolean> {
     this.safePath(path);
-    const removed = git([
+    const message = git([
       "-C",
       this.directory,
       "log",
       "--diff-filter=D",
-      "--format=%H",
+      "--format=%B",
       "-1",
       "--",
       path,
     ]);
-    return removed.trim().length > 0;
+    return message
+      .split("\n")
+      .some((line) => line.trim() === `Contribution-Action: ${actionMarker}`);
   }
 
   async close(): Promise<void> {

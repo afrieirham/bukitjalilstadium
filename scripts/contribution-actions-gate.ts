@@ -1,9 +1,9 @@
 import {
   isBotUser,
   parseContributionBranch,
-  parseContributionCommand,
+  parseContributionCommands,
   parseIssueCommentEvent,
-  type CommandParseResult,
+  type CommandListParseResult,
   type IssueCommentEvent,
 } from "./contribution-actions.ts";
 
@@ -33,7 +33,7 @@ export type ReviewerCommandGate =
   | {
       status: "ready";
       event: IssueCommentEvent;
-      parsed: Exclude<CommandParseResult, { status: "ignored" }>;
+      parsed: Exclude<CommandListParseResult, { status: "ignored" }>;
       pr: ActionPullRequest;
       claimState: Exclude<CommentClaimState, "completed">;
     };
@@ -57,7 +57,7 @@ export async function evaluateReviewerCommand(
     return ignored("bot");
   }
 
-  const parsed = parseContributionCommand(event.commentBody);
+  const parsed = parseContributionCommands(event.commentBody);
   if (parsed.status === "ignored") return ignored("not-a-command");
 
   const pr = await github.getPullRequest(event.issueNumber);

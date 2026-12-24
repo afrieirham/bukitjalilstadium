@@ -236,21 +236,36 @@ dynamic.
      `data/contributions/<id>/photo-<n>.json`, commits and pushes the removal to
      the PR head branch, removes the unreferenced pending R2 object, and updates
      the preview list and photo count in the PR body.
+   - **Apply several actions at once:** put up to 10 commands on separate
+     lines in one comment; blank lines are ignored and CRLF is normalised:
+
+     ```text
+     /rotate 1 right
+     /rotate 3 right
+     /delete 2
+     ```
+
+     Every non-empty line must be a valid command or the whole comment is
+     rejected with a usage reply and no side effects. Commands run in written
+     order; the first failed command stops the rest, and one concise result
+     comment lists what succeeded, failed and was skipped.
+
    - **Reject all of it:** close the pull request without merging.
 
    The `<n>` in a command is the file index in
    `data/contributions/<id>/photo-<n>.json`. Commands only run on same-repo
    `contribution/*` pull requests from a commenter with write/admin permission
    (or the repo owner); bots, ordinary comments and other PRs are ignored.
-   Each authorized slash command gets an `eyes` reaction while in progress and
-   a terminal `rocket`/`confused` reaction when finished, with a per-PR
-   concurrency group: a workflow rerun never rotates twice, and a partially
-   completed rotation or delete resumes and reconciles the R2 marker or PR
-   body. Malformed commands from an authorized reviewer receive a short usage
-   reply and cause no side effects; comment text is parsed as data and never
-   interpolated into a shell. GitHub keeps only one pending run per concurrency
-   group, so wait for the terminal reaction before posting the next command; a
-   superseded queued run was never applied and can be re-commented.
+   Each authorized command comment gets an `eyes` reaction while in progress,
+   `rocket` only when every command succeeds, and `confused` when rejected or
+   any command fails. Each command position is idempotent via R2 metadata
+   markers for rotations and git commit markers for deletes, so workflow
+   retries skip completed commands, reconcile partial deletes, and never
+   rotate twice. Malformed comments from an authorized reviewer receive a
+   short usage reply and cause no side effects; comment text is parsed as data
+   and never interpolated into a shell. GitHub keeps only one pending run per
+   concurrency group, so wait for the terminal reaction before posting the next
+   command; a superseded queued run was never applied and can be re-commented.
 
 4. The pull request and its merge history are the audit trail. Photos rejected
    with `/delete` are removed from R2 immediately; photos rejected by editing
@@ -301,14 +316,16 @@ triage; it never acts on them.
   the pure parser and GitHub API to skip ordinary comments, non-Contribution
   PRs, bots and unauthorized commenters before installing anything. Then it
   checks out trusted default-branch code without persisting credentials,
-  installs `tools/contribution-actions`, and parses the comment with
-  `scripts/contribution-actions.ts`. For `/rotate` it rewrites the pending R2
-  object in place, preserving content type and `no-store` caching and recording
-  the comment ID in object metadata so retries never rotate twice; for
-  `/delete` it uses a temporary PR-head worktree to `git rm`, commit, push,
-  delete the pending object and update the PR body. Reactions mark in-progress
-  versus completed comments, and a per-PR concurrency group serializes
-  commands. See ADR 0006.
+  installs `tools/contribution-actions`, and parses up to 10 command lines
+  with `scripts/contribution-actions.ts`. For `/rotate` it rewrites the pending
+  R2 object in place, preserving content type and `no-store` caching and
+  recording `<commentId>:<ordinal>` markers in object metadata so retries never
+  rotate twice; `/delete` uses a temporary PR-head worktree to `git rm`,
+  commit (with a matching `Contribution-Action` marker), push, delete the
+  pending object and update the PR body. Commands run in written order, stop at
+  the first failure, and post one result summary; `eyes` marks work in progress,
+  `rocket` means all succeeded, `confused` means rejected/any failed, and a
+  per-PR concurrency group serializes comments. See ADR 0006.
 - **Analytics:** Cloudflare Web Analytics is enabled on the Pages project and
   injects its beacon on production only. Umami (`analytics.afrieirham.com`) is
   loaded by `app/components/widget/analytics.tsx` after hydration and only on

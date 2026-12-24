@@ -65,21 +65,22 @@ test("the real git workspace reads, removes, commits and pushes a photo file", a
     try {
       expect(await workspace.readFile(PHOTO_1)).toContain(KEY_1);
       expect(await workspace.readFile(`${DIRECTORY}/photo-9.json`)).toBeNull();
-      expect(await workspace.fileWasRemoved(PHOTO_1)).toBe(false);
+      expect(await workspace.fileWasRemovedBy(PHOTO_1, "9001:1")).toBe(false);
 
-      const removed = await workspace.removeFile(PHOTO_1);
+      const removed = await workspace.removeFile(PHOTO_1, "9001:1");
       expect(removed.remainingPhotoCount).toBe(1);
       expect(await workspace.countContributionPhotos()).toBe(1);
-      expect(await workspace.fileWasRemoved(PHOTO_1)).toBe(true);
+      expect(await workspace.fileWasRemovedBy(PHOTO_1, "9001:1")).toBe(true);
+      expect(await workspace.fileWasRemovedBy(PHOTO_1, "9001:2")).toBe(false);
     } finally {
       await workspace.close();
     }
 
     expect(() => git(origin, ["show", `${BRANCH}:${PHOTO_1}`])).toThrow();
     expect(git(origin, ["show", `${BRANCH}:${PHOTO_2}`])).toContain(KEY_2);
-    expect(git(origin, ["log", "-1", "--format=%s", BRANCH])).toContain(
-      `Remove ${PHOTO_1}`,
-    );
+    const commitMessage = git(origin, ["log", "-1", "--format=%B", BRANCH]);
+    expect(commitMessage).toContain(`Remove ${PHOTO_1}`);
+    expect(commitMessage).toContain("Contribution-Action: 9001:1");
   } finally {
     process.chdir(originalCwd);
     rmSync(root, { recursive: true, force: true });

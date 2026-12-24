@@ -26,8 +26,9 @@ import {
   type RotationPlan,
 } from "./contribution-actions.ts";
 
-/** Object metadata recording which reviewer comments produced the current
- * pending-photo pixels, so retried or re-applied commands are no-ops. */
+/** Object metadata recording which command positions produced the current
+ * pending-photo pixels, so retried multi-command comments are no-ops per
+ * ordinal. Tokens look like `<commentId>:<ordinal>`. */
 export const ACTION_METADATA_KEY = "contribution-action-comment";
 
 export interface GitHubActionGateway extends ReviewerCommandGithub {
@@ -39,9 +40,12 @@ export interface GitHubActionGateway extends ReviewerCommandGithub {
 
 export interface BranchWorkspace {
   readFile(path: string): Promise<string | null>;
-  removeFile(path: string): Promise<{ remainingPhotoCount: number }>;
+  removeFile(
+    path: string,
+    actionMarker: string,
+  ): Promise<{ remainingPhotoCount: number }>;
   countContributionPhotos(): Promise<number>;
-  fileWasRemoved(path: string): Promise<boolean>;
+  fileWasRemovedBy(path: string, actionMarker: string): Promise<boolean>;
   close(): Promise<void>;
 }
 
@@ -78,6 +82,13 @@ export interface ContributionActionDeps {
   openWorkspace(pr: ActionPullRequest): Promise<BranchWorkspace>;
 }
 
+export interface CommandReport {
+  ordinal: number;
+  command: ContributionCommand;
+  status: "succeeded" | "failed" | "skipped";
+  message: string;
+}
+
 export type ContributionActionResult =
   | { status: "ignored"; reason: string }
   | { status: "usage"; reason: string }
@@ -88,15 +99,33 @@ export type ContributionActionResult =
       photoKey: string | null;
       remainingPhotoCount: number;
     }
+  | { status: "applied"; reports: CommandReport[] }
+  | { status: "failed"; reports: CommandReport[] }
   | { status: "rejected"; reason: string };
 
-interface ActionContext {
-  command: ContributionCommand;
+interface BaseContext {
   contributionId: string;
   pr: ActionPullRequest;
   eventCommentId: number;
   deps: ContributionActionDeps;
   workspace: BranchWorkspace;
+}
+
+interface ActionContext extends BaseContext {
+  command: ContributionCommand;
+  ordinal: number;
+}
+
+interface CommandOutcome {
+  report: CommandReport;
+  reason?: string;
+  rotate?: { photo: number; direction: RotationDirection };
+  delete?: {
+    photo: number;
+    photoKey: string | null;
+    remainingPhotoCount: number;
+  };
+  unexpectedError?: unknown;
 }
 
 export async function runContributionAction(
@@ -126,6 +155,11 @@ export async function runContributionAction(
     return { status: "usage", reason: parsed.reason };
   }
 
+  const contributionId = parseContributionBranch(pr.headRef);
+  if (!contributionId) {
+    throw new Error(`not a Contribution branch: ${pr.headRef}`);
+  }
+
   let workspace: BranchWorkspace;
   try {
     workspace = await deps.openWorkspace(pr);
@@ -139,41 +173,85 @@ export async function runContributionAction(
     throw error;
   }
 
-  const contributionId = parseContributionBranch(pr.headRef);
-  if (!contributionId) {
-    throw new Error(`not a Contribution branch: ${pr.headRef}`);
-  }
-
   try {
-    return await applyCommand({
-      command: parsed.command,
+    const base: BaseContext = {
       contributionId,
       pr,
       eventCommentId: event.commentId,
       deps,
       workspace,
-    });
+    };
+    const outcomes: CommandOutcome[] = [];
+    let stopped = false;
+
+    for (let index = 0; index < parsed.commands.length; index += 1) {
+      const ordinal = index + 1;
+      const command = parsed.commands[index];
+      if (stopped) {
+        outcomes.push(skipped(command, ordinal));
+        continue;
+      }
+
+      let outcome: CommandOutcome;
+      try {
+        outcome = await executeCommand({ ...base, command, ordinal });
+      } catch (error) {
+        outcome = unexpected(command, ordinal, error);
+      }
+      outcomes.push(outcome);
+      if (outcome.report.status !== "succeeded") stopped = true;
+    }
+
+    const allSucceeded = outcomes.every(
+      (outcome) => outcome.report.status === "succeeded",
+    );
+    await deps.github.postComment(pr.number, formatResultComment(outcomes));
+    await deps.github.react(
+      event.commentId,
+      allSucceeded ? "rocket" : "confused",
+    );
+
+    const unexpectedError = outcomes.find(
+      (outcome) => outcome.unexpectedError !== undefined,
+    )?.unexpectedError;
+    if (unexpectedError !== undefined) throw unexpectedError;
+
+    if (parsed.commands.length === 1) {
+      const outcome = outcomes[0];
+      if (outcome.report.status === "succeeded" && outcome.rotate) {
+        return { status: "rotated", ...outcome.rotate };
+      }
+      if (outcome.report.status === "succeeded" && outcome.delete) {
+        return { status: "deleted", ...outcome.delete };
+      }
+      return { status: "rejected", reason: outcome.reason ?? "command-failed" };
+    }
+
+    if (allSucceeded) {
+      return { status: "applied", reports: outcomes.map((o) => o.report) };
+    }
+    return { status: "failed", reports: outcomes.map((o) => o.report) };
   } finally {
     await workspace.close();
   }
 }
 
-async function applyCommand(
-  context: ActionContext,
-): Promise<ContributionActionResult> {
-  const { command, contributionId, pr, eventCommentId, deps, workspace } =
+async function executeCommand(context: ActionContext): Promise<CommandOutcome> {
+  const { command, contributionId, eventCommentId, ordinal, workspace } =
     context;
+  const marker = actionMarker(eventCommentId, ordinal);
   const path = contributionPhotoPath(contributionId, command.photo);
   const contents = await workspace.readFile(path);
 
   if (contents === null) {
-    if (command.kind === "delete" && (await workspace.fileWasRemoved(path))) {
+    if (
+      command.kind === "delete" &&
+      (await workspace.fileWasRemovedBy(path, marker))
+    ) {
       return reconcileDelete(context, path);
     }
-    return reject(
-      deps,
-      eventCommentId,
-      pr.number,
+    return failed(
+      context,
       `Photo ${command.photo} was not found in this Contribution.`,
       "photo-not-found",
     );
@@ -181,10 +259,8 @@ async function applyCommand(
 
   const photoKey = contributionPhotoKeyFromJson(contents);
   if (photoKey === null) {
-    return reject(
-      deps,
-      eventCommentId,
-      pr.number,
+    return failed(
+      context,
       `Photo ${command.photo} does not reference a pending upload.`,
       "invalid-photo",
     );
@@ -193,64 +269,61 @@ async function applyCommand(
   if (command.kind === "rotate") {
     return rotatePhoto(context, photoKey);
   }
-
   return deletePhoto(context, path, photoKey);
 }
 
 async function rotatePhoto(
   context: ActionContext,
   photoKey: string,
-): Promise<ContributionActionResult> {
-  const { command, pr, eventCommentId, deps } = context;
+): Promise<CommandOutcome> {
+  const { command, ordinal, eventCommentId, deps } = context;
   if (command.kind !== "rotate") throw new Error("expected a rotate command");
 
   const plan = planRotation(photoKey, command.direction);
   const object = await deps.storage.get(photoKey);
   if (object === null) {
-    return reject(
-      deps,
-      eventCommentId,
-      pr.number,
+    return failed(
+      context,
       `Photo ${command.photo}'s pending upload was not found.`,
       "upload-not-found",
     );
   }
 
-  const appliedIds = appliedCommentIds(object.metadata?.[ACTION_METADATA_KEY]);
-  if (!appliedIds.includes(String(eventCommentId))) {
+  const marker = actionMarker(eventCommentId, ordinal);
+  const applied = appliedCommandTokens(object.metadata?.[ACTION_METADATA_KEY]);
+  const alreadyApplied =
+    applied.includes(marker) ||
+    (ordinal === 1 && applied.includes(String(eventCommentId)));
+  if (!alreadyApplied) {
     const rotated = await deps.images.rotate(object.bytes, plan);
     await deps.storage.put(photoKey, rotated, {
       contentType: object.contentType ?? plan.contentType,
       cacheControl: "no-store",
       metadata: {
         ...(object.metadata ?? {}),
-        [ACTION_METADATA_KEY]: [...appliedIds, String(eventCommentId)].join(
-          ",",
-        ),
+        [ACTION_METADATA_KEY]: [...applied, marker].join(","),
       },
     });
   }
 
-  await deps.github.postComment(
-    pr.number,
-    `Rotated Photo ${command.photo} ${rotationLabel(command.direction)}. The preview updates because the photo key is unchanged.`,
-  );
-  await deps.github.react(eventCommentId, "rocket");
-  return {
-    status: "rotated",
-    photo: command.photo,
-    direction: command.direction,
-  };
+  const message = `Rotated Photo ${command.photo} ${rotationLabel(command.direction)}. The preview updates because the photo key is unchanged.`;
+  return succeeded(context, message, {
+    rotate: { photo: command.photo, direction: command.direction },
+  });
 }
 
 async function deletePhoto(
   context: ActionContext,
   path: string,
   photoKey: string,
-): Promise<ContributionActionResult> {
-  const { deps, workspace } = context;
+): Promise<CommandOutcome> {
+  const { command, eventCommentId, ordinal, deps, workspace } = context;
+  if (command.kind !== "delete") throw new Error("expected a delete command");
 
-  const removed = await workspace.removeFile(path);
+  const removed = await workspace.removeFile(
+    path,
+    actionMarker(eventCommentId, ordinal),
+  );
   await deps.storage.delete(photoKey);
   return finishDelete(context, path, photoKey, removed.remainingPhotoCount);
 }
@@ -258,7 +331,7 @@ async function deletePhoto(
 async function reconcileDelete(
   context: ActionContext,
   path: string,
-): Promise<ContributionActionResult> {
+): Promise<CommandOutcome> {
   const { command, pr, deps, workspace } = context;
   if (command.kind !== "delete") throw new Error("expected a delete command");
 
@@ -278,12 +351,14 @@ async function finishDelete(
   path: string,
   photoKey: string | null,
   remainingPhotoCount: number,
-): Promise<ContributionActionResult> {
-  const { command, pr, eventCommentId, deps } = context;
+): Promise<CommandOutcome> {
+  const { command, pr, deps } = context;
+  if (command.kind !== "delete") throw new Error("expected a delete command");
 
   // Fetch the body after pushing so a retry sees the current body rather than
   // the copy read before the side effect.
-  const currentBody = (await deps.github.getPullRequest(pr.number)).body ?? "";
+  const freshPr = await deps.github.getPullRequest(pr.number);
+  const currentBody = freshPr.body ?? "";
   const hadPhotoCount = pullRequestBodyHasPhotoCount(currentBody);
   const updatedBody = updatePullRequestBodyForDelete(
     currentBody,
@@ -297,32 +372,115 @@ async function finishDelete(
   const countNote = hadPhotoCount
     ? ""
     : " The PR body no longer has a photo count line; update it manually.";
-  await deps.github.postComment(
-    pr.number,
-    `Deleted Photo ${command.photo} and removed \`${path}\` from the pull request.${countNote}`,
-  );
-  await deps.github.react(eventCommentId, "rocket");
+  const message = `Deleted Photo ${command.photo} and removed \`${path}\` from the pull request.${countNote}`;
+  return succeeded(context, message, {
+    delete: {
+      photo: command.photo,
+      photoKey,
+      remainingPhotoCount,
+    },
+  });
+}
+
+function succeeded(
+  context: ActionContext,
+  message: string,
+  data: Pick<CommandOutcome, "rotate" | "delete"> = {},
+): CommandOutcome {
   return {
-    status: "deleted",
-    photo: command.photo,
-    photoKey,
-    remainingPhotoCount,
+    report: {
+      ordinal: context.ordinal,
+      command: context.command,
+      status: "succeeded",
+      message,
+    },
+    ...data,
   };
 }
 
-async function reject(
-  deps: ContributionActionDeps,
-  commentId: number,
-  pullRequestNumber: number,
+function failed(
+  context: ActionContext,
   message: string,
   reason: string,
-): Promise<ContributionActionResult> {
-  await deps.github.postComment(pullRequestNumber, message);
-  await deps.github.react(commentId, "confused");
-  return { status: "rejected", reason };
+): CommandOutcome {
+  return {
+    report: {
+      ordinal: context.ordinal,
+      command: context.command,
+      status: "failed",
+      message,
+    },
+    reason,
+  };
 }
 
-function appliedCommentIds(value: string | undefined): string[] {
+function unexpected(
+  command: ContributionCommand,
+  ordinal: number,
+  error: unknown,
+): CommandOutcome {
+  return {
+    report: {
+      ordinal: ordinal,
+      command,
+      status: "failed",
+      message: "The command failed unexpectedly; see the workflow logs.",
+    },
+    reason: "execution-error",
+    unexpectedError: error,
+  };
+}
+
+function skipped(
+  command: ContributionCommand,
+  ordinal: number,
+): CommandOutcome {
+  return {
+    report: {
+      ordinal: ordinal,
+      command,
+      status: "skipped",
+      message: "Not run after an earlier command failed.",
+    },
+    reason: "skipped",
+  };
+}
+
+function formatResultComment(outcomes: CommandOutcome[]): string {
+  const reports = outcomes.map((outcome) => outcome.report);
+  if (reports.length === 1) return reports[0].message;
+
+  if (reports.every((report) => report.status === "succeeded")) {
+    return [
+      `Applied ${reports.length} commands:`,
+      ...reports.map((report) => `- ${report.message}`),
+    ].join("\n");
+  }
+
+  const succeededCount = reports.filter(
+    (report) => report.status === "succeeded",
+  ).length;
+  const failedReport = reports.find((report) => report.status === "failed");
+  return [
+    `Applied ${succeededCount} of ${reports.length} commands; stopped at command ${failedReport?.ordinal ?? "?"}. Remaining commands were skipped:`,
+    ...reports.map((report) => {
+      const label = `${report.status === "succeeded" ? "Succeeded" : report.status === "failed" ? "Failed" : "Skipped"} (\`${commandLabel(report.command)}\`)`;
+      return `- ${label}: ${report.message}`;
+    }),
+  ].join("\n");
+}
+
+function commandLabel(command: ContributionCommand): string {
+  return command.kind === "rotate"
+    ? `/rotate ${command.photo} ${command.direction}`
+    : `/delete ${command.photo}`;
+}
+
+function actionMarker(commentId: number, ordinal: number): string {
+  return `${commentId}:${ordinal}`;
+}
+
+function appliedCommandTokens(value: string | undefined): string[] {
   if (!value) return [];
   return value
     .split(",")
