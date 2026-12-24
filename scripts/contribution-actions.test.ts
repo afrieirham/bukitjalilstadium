@@ -5,12 +5,14 @@ import {
   pullRequestBody,
   updatePullRequestBodyForDelete,
 } from "../functions/lib/pull-request-body.ts";
+import type {
+  ActionPullRequest,
+  CommentClaimState,
+} from "./contribution-actions-gate.ts";
 import {
   ACTION_METADATA_KEY,
   runContributionAction,
-  type ActionPullRequest,
   type BranchWorkspace,
-  type CommentClaimState,
   type ContributionActionDeps,
   type GitHubActionGateway,
   type ImageRotator,
@@ -133,7 +135,6 @@ test("reads only pending photo keys from contribution JSON", () => {
 
 test("plans clockwise sharp rotation angles from reviewer directions", () => {
   expect(planRotation(KEY_A, "left")).toEqual({
-    photoKey: KEY_A,
     clockwiseDegrees: 270,
     format: "jpeg",
     contentType: "image/jpeg",
@@ -141,7 +142,6 @@ test("plans clockwise sharp rotation angles from reviewer directions", () => {
   expect(planRotation(KEY_A, "right").clockwiseDegrees).toBe(90);
   expect(planRotation(KEY_A, "180").clockwiseDegrees).toBe(180);
   expect(planRotation(KEY_B, "right")).toEqual({
-    photoKey: KEY_B,
     clockwiseDegrees: 90,
     format: "png",
     contentType: "image/png",
@@ -790,14 +790,28 @@ test("delete updates the count even when the PR body heading was edited", async 
   expect(fixture.github.bodyUpdates[0]).not.toContain(KEY_A);
 });
 
-test("delete tells the reviewer when no photo count line could be found", async () => {
-  const body = bodyForTwoPhotos()
+test("delete does not rewrite a caption that looks like a photo count", async () => {
+  const body = pullRequestBody(
+    {
+      section: "107",
+      photos: [KEY_A, KEY_B],
+      date: "2026-12-13",
+      caption: "3 photo(s).",
+      row: "CC",
+      seat: "24",
+      contributor: null,
+    },
+    SUBMISSION,
+  )
     .replace(/^Contribution .*$/m, "Contribution for Section 107.")
     .replace(/^- .*$/gm, "");
   const fixture = setup({ pr: pullRequest({ body }) });
 
   await runContributionAction(commentPayload("/delete 1"), fixture.deps);
 
+  expect(fixture.github.bodyUpdates.length).toBe(1);
+  expect(fixture.github.bodyUpdates[0]).toContain("3 photo(s).");
+  expect(fixture.github.bodyUpdates[0]).not.toContain(KEY_A);
   expect(fixture.github.comments[0]).toContain(
     "no longer has a photo count line",
   );

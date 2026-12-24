@@ -10,8 +10,11 @@
 
 import { runContributionAction } from "../../scripts/contribution-actions-runner.ts";
 import { messageFor } from "../../scripts/errors.ts";
-import { readActionEnvironment, readEventPayload } from "./environment.ts";
-import { GitHubClient } from "./github.ts";
+import {
+  githubClientFromEnvironment,
+  readActionEnvironment,
+  readEventPayload,
+} from "./environment.ts";
 import { sharpRotator } from "./images.ts";
 import { R2PendingStorage } from "./r2.ts";
 import { GitBranchWorkspace } from "./workspace.ts";
@@ -19,11 +22,7 @@ import { GitBranchWorkspace } from "./workspace.ts";
 async function main(): Promise<void> {
   const environment = readActionEnvironment();
   const payload = readEventPayload(environment.eventPath);
-  const github = new GitHubClient({
-    repository: environment.repository,
-    token: environment.token,
-    apiUrl: environment.apiUrl,
-  });
+  const github = githubClientFromEnvironment(environment);
 
   const result = await runContributionAction(payload, {
     repository: environment.repository,

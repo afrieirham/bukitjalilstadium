@@ -26,11 +26,6 @@ import {
   type RotationPlan,
 } from "./contribution-actions.ts";
 
-export type {
-  ActionPullRequest,
-  CommentClaimState,
-} from "./contribution-actions-gate.ts";
-
 /** Object metadata recording which reviewer comments produced the current
  * pending-photo pixels, so retried or re-applied commands are no-ops. */
 export const ACTION_METADATA_KEY = "contribution-action-comment";
@@ -275,7 +270,7 @@ async function reconcileDelete(
   }
 
   const remainingPhotoCount = await workspace.countContributionPhotos();
-  return finishDelete(context, path, previewKey, remainingPhotoCount, body);
+  return finishDelete(context, path, previewKey, remainingPhotoCount);
 }
 
 async function finishDelete(
@@ -283,14 +278,12 @@ async function finishDelete(
   path: string,
   photoKey: string | null,
   remainingPhotoCount: number,
-  knownBody?: string,
 ): Promise<ContributionActionResult> {
   const { command, pr, eventCommentId, deps } = context;
 
   // Fetch the body after pushing so a retry sees the current body rather than
   // the copy read before the side effect.
-  const currentBody =
-    knownBody ?? (await deps.github.getPullRequest(pr.number)).body ?? "";
+  const currentBody = (await deps.github.getPullRequest(pr.number)).body ?? "";
   const hadPhotoCount = pullRequestBodyHasPhotoCount(currentBody);
   const updatedBody = updatePullRequestBodyForDelete(
     currentBody,

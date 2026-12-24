@@ -5,9 +5,13 @@ import {
 } from "../../app/lib/submission.ts";
 import { inlineCode } from "./markdown.ts";
 
+const PHOTO_COUNT_PATTERN = /\b\d+ photo\(s\)\./;
+const PHOTO_PREVIEW_LINE =
+  /^\s*\[!\[Photo ([1-9][0-9]*)\]\(([^)]+)\)\]\(([^)]+)\)\s*$/;
+
 export function pullRequestBody(
   submission: ValidatedSubmission,
-  submissionId: string,
+  contributionId: string,
 ): string {
   const photos = submission.photos
     .map((key, index) => {
@@ -32,7 +36,7 @@ export function pullRequestBody(
     .join("\n");
 
   return [
-    `Contribution \`${submissionId}\` for **Section ${submission.section}**, ${submission.photos.length} photo(s).`,
+    `Contribution \`${contributionId}\` for **Section ${submission.section}**, ${submission.photos.length} photo(s).`,
     "",
     "Preview before merging (these links are public but unguessable):",
     photos,
@@ -54,30 +58,27 @@ export function photoKeyFromPullRequestBody(
   photoNumber: number,
 ): string | null {
   if (!Number.isSafeInteger(photoNumber) || photoNumber < 1) return null;
-  const linePattern = new RegExp(
-    `^\\s*\\[!\\[Photo ${photoNumber}\\]\\(([^)]+)\\)\\]\\(([^)]+)\\)\\s*$`,
-    "m",
-  );
-  const match = linePattern.exec(body);
-  if (!match) return null;
-
-  const url = match[1];
-  const prefix = photoUrl("");
-  if (!url.startsWith(prefix)) return null;
-
-  const key = url.slice(prefix.length);
-  return isPendingPhotoKey(key) ? key : null;
+  for (const line of body.split("\n")) {
+    const preview = parsePhotoPreviewLine(line);
+    if (preview?.photoNumber === photoNumber) return preview.photoKey;
+  }
+  return null;
 }
 
 export function pullRequestBodyHasPhotoCount(body: string): boolean {
-  return /\b\d+ photo\(s\)\./.test(body);
+  return body
+    .split("\n")
+    .some(
+      (line) =>
+        line.startsWith("Contribution ") && PHOTO_COUNT_PATTERN.test(line),
+    );
 }
 
 /**
  * Removes a rejected photo's preview line and updates the photo count in a
- * Contribution pull request body. Matching is by the exact preview URL so a
- * caption that happens to mention the key is untouched. Running it twice with
- * the same count is a no-op; a null key only updates the count.
+ * Contribution pull request body. Matching is by the exact parsed preview key
+ * so a caption that happens to mention the key is untouched. Running it twice
+ * with the same count is a no-op; a null key only updates the count.
  */
 export function updatePullRequestBodyForDelete(
   body: string,
@@ -90,18 +91,10 @@ export function updatePullRequestBodyForDelete(
     );
   }
 
-  const url = deletedPhotoKey === null ? null : photoUrl(deletedPhotoKey);
-  const isDeletedPreviewLine = (line: string): boolean => {
-    if (url === null) return false;
-    const trimmed = line.trim();
-    return (
-      trimmed.startsWith("[![Photo ") &&
-      trimmed.includes(url) &&
-      trimmed.endsWith(`](${url})`)
-    );
-  };
-
-  const lines = body.split("\n").filter((line) => !isDeletedPreviewLine(line));
+  const lines = body.split("\n").filter((line) => {
+    if (deletedPhotoKey === null) return true;
+    return parsePhotoPreviewLine(line)?.photoKey !== deletedPhotoKey;
+  });
   const joined = lines.join("\n");
   const heading =
     /^(Contribution `[^`]+` for \*\*Section [^*]+\*\*, )\d+( photo\(s\)\.)$/m;
@@ -114,6 +107,27 @@ export function updatePullRequestBodyForDelete(
     );
   }
 
-  if (!pullRequestBodyHasPhotoCount(joined)) return joined;
-  return joined.replace(/\b\d+ photo\(s\)\./, `${remainingCount} photo(s).`);
+  const fallback = /^(Contribution [^\n]*?)(\d+)( photo\(s\)\.)(\s*)$/m;
+  if (!fallback.test(joined)) return joined;
+  return joined.replace(
+    fallback,
+    (_, prefix: string, _old: string, suffix: string, trailing: string) =>
+      `${prefix}${remainingCount}${suffix}${trailing}`,
+  );
+}
+
+function parsePhotoPreviewLine(
+  line: string,
+): { photoNumber: number; photoKey: string } | null {
+  const match = PHOTO_PREVIEW_LINE.exec(line);
+  if (!match) return null;
+
+  const url = match[2];
+  const prefix = photoUrl("");
+  if (!url.startsWith(prefix)) return null;
+
+  const photoKey = url.slice(prefix.length);
+  if (!isPendingPhotoKey(photoKey)) return null;
+
+  return { photoNumber: Number(match[1]), photoKey };
 }

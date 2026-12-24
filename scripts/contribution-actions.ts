@@ -95,16 +95,16 @@ export function parseContributionBranch(ref: unknown): string | null {
 }
 
 export function contributionPhotoPath(
-  submissionId: string,
+  contributionId: string,
   photoNumber: number,
 ): string {
-  if (!SUBMISSION_ID.test(submissionId)) {
-    throw new Error(`invalid contribution id: ${submissionId}`);
+  if (!SUBMISSION_ID.test(contributionId)) {
+    throw new Error(`invalid contribution id: ${contributionId}`);
   }
   if (!Number.isSafeInteger(photoNumber) || photoNumber < 1) {
     throw new Error(`invalid photo number: ${photoNumber}`);
   }
-  return `${CONTRIBUTIONS_DIR}/${submissionId}/photo-${photoNumber}.json`;
+  return `${CONTRIBUTIONS_DIR}/${contributionId}/photo-${photoNumber}.json`;
 }
 
 /**
@@ -124,7 +124,6 @@ export function contributionPhotoKeyFromJson(contents: string): string | null {
 }
 
 export interface RotationPlan {
-  photoKey: string;
   /** Degrees clockwise, matching sharp's `rotate` argument. */
   clockwiseDegrees: 90 | 180 | 270;
   format: "jpeg" | "png";
@@ -144,7 +143,6 @@ export function planRotation(
     direction === "left" ? 270 : direction === "right" ? 90 : 180;
 
   return {
-    photoKey,
     clockwiseDegrees,
     format,
     contentType: format === "png" ? "image/png" : "image/jpeg",

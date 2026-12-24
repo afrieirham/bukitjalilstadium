@@ -7,17 +7,16 @@
 
 import { evaluateReviewerCommand } from "../../scripts/contribution-actions-gate.ts";
 import { messageFor } from "../../scripts/errors.ts";
-import { readActionEnvironment, readEventPayload } from "./environment.ts";
-import { GitHubClient } from "./github.ts";
+import {
+  githubClientFromEnvironment,
+  readActionEnvironment,
+  readEventPayload,
+} from "./environment.ts";
 
 async function shouldRun(): Promise<boolean> {
   const environment = readActionEnvironment();
   const payload = readEventPayload(environment.eventPath);
-  const github = new GitHubClient({
-    repository: environment.repository,
-    token: environment.token,
-    apiUrl: environment.apiUrl,
-  });
+  const github = githubClientFromEnvironment(environment);
   const gate = await evaluateReviewerCommand(
     payload,
     github,

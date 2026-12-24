@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 
 import { messageFor } from "../../scripts/errors.ts";
+import { GitHubClient } from "./github.ts";
 
 export interface ActionEnvironment {
   eventPath: string;
@@ -34,4 +35,14 @@ export function readEventPayload(eventPath: string): unknown {
       cause: error,
     });
   }
+}
+
+export function githubClientFromEnvironment(
+  environment: ActionEnvironment,
+): GitHubClient {
+  return new GitHubClient({
+    repository: environment.repository,
+    token: environment.token,
+    apiUrl: environment.apiUrl,
+  });
 }

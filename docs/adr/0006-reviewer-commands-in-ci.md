@@ -64,7 +64,9 @@ parser, PR and commenter permission before the workflow installs dependencies.
   only for pre-merge pending objects; after merge the watermark Action owns the
   published object. Object metadata records the applied command comment IDs
   (comma-separated) so retries and later comments never rotate the same comment
-  twice.
+  twice. Because rotation re-encodes the image, JPEG output is written at
+  quality 90 (compounding loss across repeated rotations) while PNG stays
+  lossless.
 - Deleting a photo commits to the pull request branch with the Actions token.
   The PR body preview labels stay tied to the original `photo-<n>.json` index,
   so remaining photos keep their existing labels while the count and deleted

@@ -6,8 +6,8 @@
 import type {
   ActionPullRequest,
   CommentClaimState,
-  GitHubActionGateway,
-} from "../../scripts/contribution-actions-runner.ts";
+} from "../../scripts/contribution-actions-gate.ts";
+import type { GitHubActionGateway } from "../../scripts/contribution-actions-runner.ts";
 
 const DEFAULT_API = "https://api.github.com";
 
