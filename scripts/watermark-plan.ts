@@ -8,10 +8,8 @@
  * Node 22.18+ type stripping.
  */
 
-import { isPendingPhotoKey } from "./pending-photo.ts";
+import { isPendingPhotoKey } from "../app/lib/submission.ts";
 import { WORDMARK_PATH, WORDMARK_UNITS_PER_EM } from "./watermark-wordmark.ts";
-
-export { isPendingPhotoKey } from "./pending-photo.ts";
 
 /** The tiled wordmark drawn across every new photo. */
 export const WATERMARK_LABEL = "BUKITJALILSTADIUM.COM";

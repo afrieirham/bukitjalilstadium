@@ -11,6 +11,10 @@ export const MAX_SEAT_LENGTH = 20;
 const PHOTO_KEY_PATTERN = /^pending\/[0-9a-f-]{36}\.(jpg|png)$/;
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
+export function isPendingPhotoKey(key: unknown): key is string {
+  return typeof key === "string" && PHOTO_KEY_PATTERN.test(key);
+}
+
 export interface SubmissionDraft {
   section: string;
   photos: string[];
@@ -109,7 +113,7 @@ export function validateSubmission(
   if (photos.length === 0) errors.photos = "Add at least one photo.";
   else if (photos.length > MAX_PHOTOS)
     errors.photos = `Add at most ${MAX_PHOTOS} photos.`;
-  else if (photos.some((photo) => !PHOTO_KEY_PATTERN.test(photo))) {
+  else if (photos.some((photo) => !isPendingPhotoKey(photo))) {
     errors.photos =
       "A photo did not upload correctly. Remove it and try again.";
   }

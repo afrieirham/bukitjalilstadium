@@ -8,8 +8,7 @@
  * Node 22.18+ type stripping.
  */
 
-import { CONTRIBUTIONS_DIR } from "../app/lib/submission.ts";
-import { isPendingPhotoKey } from "./pending-photo.ts";
+import { CONTRIBUTIONS_DIR, isPendingPhotoKey } from "../app/lib/submission.ts";
 
 export const COMMAND_USAGE =
   "Use `/rotate <n> left`, `/rotate <n> right`, `/rotate <n> 180`, or `/delete <n>`, one command per comment.";
@@ -17,12 +16,7 @@ export const COMMAND_USAGE =
 export type RotationDirection = "left" | "right" | "180";
 
 export type ContributionCommand =
-  | {
-      kind: "rotate";
-      photo: number;
-      direction: RotationDirection;
-      degrees: 90 | 180;
-    }
+  | { kind: "rotate"; photo: number; direction: RotationDirection }
   | { kind: "delete"; photo: number };
 
 export type CommandParseResult =
@@ -60,12 +54,7 @@ export function parseContributionCommand(body: string): CommandParseResult {
     }
     return {
       status: "command",
-      command: {
-        kind: "rotate",
-        photo,
-        direction,
-        degrees: direction === "180" ? 180 : 90,
-      },
+      command: { kind: "rotate", photo, direction },
     };
   }
 
@@ -116,20 +105,6 @@ export function contributionPhotoPath(
     throw new Error(`invalid photo number: ${photoNumber}`);
   }
   return `${CONTRIBUTIONS_DIR}/${submissionId}/photo-${photoNumber}.json`;
-}
-
-export function parseContributionPhotoPath(
-  path: string,
-): { submissionId: string; photoNumber: number } | null {
-  const prefix = `${CONTRIBUTIONS_DIR}/`;
-  if (!path.startsWith(prefix)) return null;
-  const match = /^([A-Za-z0-9][A-Za-z0-9_-]*)\/photo-([1-9][0-9]*)\.json$/.exec(
-    path.slice(prefix.length),
-  );
-  if (!match) return null;
-  const photoNumber = Number(match[2]);
-  if (!Number.isSafeInteger(photoNumber)) return null;
-  return { submissionId: match[1], photoNumber };
 }
 
 /**

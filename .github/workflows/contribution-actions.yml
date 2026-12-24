@@ -27,7 +27,9 @@ jobs:
           ref: ${{ github.event.repository.default_branch }}
           fetch-depth: 0
           token: ${{ secrets.GITHUB_TOKEN }}
-          persist-credentials: true
+          # The tool passes the token to its own git commands via GIT_CONFIG_*
+          # only in the action step, so it is not persisted across pnpm install.
+          persist-credentials: false
 
       - uses: pnpm/action-setup@v4
         with:
@@ -39,11 +41,19 @@ jobs:
           cache: pnpm
           cache-dependency-path: tools/contribution-actions/pnpm-lock.yaml
 
+      - name: Check whether this comment is an authorized command
+        id: preflight
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node tools/contribution-actions/preflight.ts >> "$GITHUB_OUTPUT"
+
       - name: Install the contribution actions tool
+        if: steps.preflight.outputs.run == 'true'
         working-directory: tools/contribution-actions
         run: pnpm install --frozen-lockfile
 
       - name: Apply the contribution review action
+        if: steps.preflight.outputs.run == 'true'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}

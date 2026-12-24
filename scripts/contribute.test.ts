@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 
-import { pullRequestBody } from "../functions/api/contribute.ts";
+import { pullRequestBody } from "../functions/lib/pull-request-body.ts";
 
 const KEY = "pending/11111111-1111-4111-8111-111111111111.jpg";
 

@@ -234,18 +234,20 @@ dynamic.
      refreshes in place.
    - **Reject a photo from a comment:** comment `/delete <n>`. CI removes
      `data/contributions/<id>/photo-<n>.json`, commits and pushes the removal to
-     the PR head branch, and updates the preview list and photo count in the PR
-     body. The existing cleanup sweep removes the unreferenced pending photo.
+     the PR head branch, removes the unreferenced pending R2 object, and updates
+     the preview list and photo count in the PR body.
    - **Reject all of it:** close the pull request without merging.
 
    The `<n>` in a command is the file index in
    `data/contributions/<id>/photo-<n>.json`. Commands only run on same-repo
    `contribution/*` pull requests from a commenter with write/admin permission
-   (or the repo owner); bots and other PRs are ignored. Each comment is handled
-   once via an `eyes` reaction on the command comment, with a per-PR concurrency
-   group, so a workflow rerun never rotates twice. Malformed commands receive a
-   short usage reply and cause no side effects; comment text is parsed as data
-   and never interpolated into a shell.
+   (or the repo owner); bots and other PRs are ignored. Each comment gets an
+   `eyes` reaction while in progress and a terminal `rocket`/`confused`
+   reaction when finished, with a per-PR concurrency group: a workflow rerun
+   never rotates twice, and a partially completed rotation or delete resumes
+   and reconciles the R2 marker or PR body. Malformed commands receive a short
+   usage reply and cause no side effects; comment text is parsed as data and
+   never interpolated into a shell.
 
 4. The pull request and its merge history are the audit trail. Rejected photos
    remain in R2 until the cleanup endpoint sweeps them.
@@ -287,15 +289,18 @@ triage; it never acts on them.
   immutable cache headers and a `watermarked: v1` metadata marker for
   idempotent re-runs. Legacy `seats/*` photos are never touched.
 - **Review actions:** `.github/workflows/contribution-actions.yml` listens for
-  new `issue_comment` events on pull requests. It checks out trusted
-  default-branch code, installs `tools/contribution-actions`, validates the
-  same-repo `contribution/*` PR and commenter permission through the GitHub
-  API, and parses the comment with `scripts/contribution-actions.ts`. For
-  `/rotate` it rewrites the pending R2 object in place preserving its content
-  type and `no-store` caching; for `/delete` it uses a temporary PR-head
-  worktree to `git rm`, commit, push and update the PR body. Reactions record
-  the processed comment, and a per-PR concurrency group serializes commands.
-  See ADR 0006.
+  new `issue_comment` events on pull requests. A dependency-free preflight uses
+  the pure parser and GitHub API to skip ordinary comments, non-Contribution
+  PRs, bots and unauthorized commenters before installing anything. Then it
+  checks out trusted default-branch code without persisting credentials,
+  installs `tools/contribution-actions`, and parses the comment with
+  `scripts/contribution-actions.ts`. For `/rotate` it rewrites the pending R2
+  object in place, preserving content type and `no-store` caching and recording
+  the comment ID in object metadata so retries never rotate twice; for
+  `/delete` it uses a temporary PR-head worktree to `git rm`, commit, push,
+  delete the pending object and update the PR body. Reactions mark in-progress
+  versus completed comments, and a per-PR concurrency group serializes
+  commands. See ADR 0006.
 - **Analytics:** Cloudflare Web Analytics is enabled on the Pages project and
   injects its beacon on production only. Umami (`analytics.afrieirham.com`) is
   loaded by `app/components/widget/analytics.tsx` after hydration and only on
@@ -331,12 +336,14 @@ Security controls in place:
   script/style CSP is intentionally not set so Turnstile, Cloudflare Web
   Analytics, Umami, and the inline theme bootstrap continue to work.
 - **Secrets and workflow hygiene:** secret values live only in Cloudflare
-  Secrets, `.dev.vars` (ignored), and GitHub Actions secrets; the watermark
-  workflow uses `permissions: contents: read` and does not persist checkout
-  credentials. The contribution-actions workflow needs `contents: write`,
-  `pull-requests: write` and `issues: write` to push branch updates and reply,
-  but runs trusted default-branch code, never uses `pull_request_target`, and
-  reads comment text only as parsed data. Only public identifiers (site key,
+  Secrets, `.dev.vars` (ignored), and GitHub Actions secrets. The watermark
+  workflow uses `permissions: contents: read`; the contribution-actions
+  workflow needs `contents: write`, `pull-requests: write` and `issues: write`
+  to push branch updates and reply. Neither persists checkout credentials:
+  the review-action tool passes `GITHUB_TOKEN` to its git commands only for the
+  action process, gates `pnpm install` behind a preflight authorization check,
+  runs trusted default-branch code, never uses `pull_request_target`, and reads
+  comment text only as parsed data. Only public identifiers (site key,
   bucket/namespace IDs, repo name) are committed.
 
 Dependency audit status (2026-12-17): `pnpm audit` reports **0 vulnerabilities**

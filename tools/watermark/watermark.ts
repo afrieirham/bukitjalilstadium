@@ -27,6 +27,11 @@ import {
 import sharp from "sharp";
 
 import {
+  isS3NotFound,
+  r2ClientConfig,
+  requireR2Environment,
+} from "../../scripts/r2.ts";
+import {
   photoKeysFromContributions,
   planWatermarks,
   WATERMARKED_METADATA_KEY,
@@ -68,14 +73,7 @@ if (candidates.length === 0) {
 }
 
 const env = requireEnv();
-const client = new S3Client({
-  region: "auto",
-  endpoint: `https://${env.accountId}.r2.cloudflarestorage.com`,
-  credentials: {
-    accessKeyId: env.accessKeyId,
-    secretAccessKey: env.secretAccessKey,
-  },
-});
+const client = new S3Client(r2ClientConfig(env));
 
 const alreadyDone: string[] = [];
 for (const key of candidates) {
@@ -206,36 +204,15 @@ function parseJson(path: string): WatermarkContribution | null {
 }
 
 function requireEnv(): WatermarkEnv {
-  const values = {
-    R2_ACCOUNT_ID: process.env.R2_ACCOUNT_ID,
-    R2_ACCESS_KEY_ID: process.env.R2_ACCESS_KEY_ID,
-    R2_SECRET_ACCESS_KEY: process.env.R2_SECRET_ACCESS_KEY,
-    R2_BUCKET: process.env.R2_BUCKET,
-    R2_ORIGINALS_BUCKET: process.env.R2_ORIGINALS_BUCKET,
-  };
-  const missing = Object.entries(values)
-    .filter(([, value]) => !value)
-    .map(([name]) => name);
-
-  if (missing.length > 0) {
-    console.error(`watermark: missing ${missing.join(", ")}`);
+  try {
+    const common = requireR2Environment(process.env);
+    const originalsBucket = process.env.R2_ORIGINALS_BUCKET;
+    if (!originalsBucket) throw new Error("missing R2_ORIGINALS_BUCKET");
+    return { ...common, originalsBucket };
+  } catch (error) {
+    console.error(`watermark: ${messageFor(error)}`);
     process.exit(1);
   }
-
-  return {
-    accountId: values.R2_ACCOUNT_ID!,
-    accessKeyId: values.R2_ACCESS_KEY_ID!,
-    secretAccessKey: values.R2_SECRET_ACCESS_KEY!,
-    bucket: values.R2_BUCKET!,
-    originalsBucket: values.R2_ORIGINALS_BUCKET!,
-  };
-}
-
-function isS3NotFound(error: unknown): boolean {
-  if (typeof error !== "object" || error === null) return false;
-  const metadata = (error as { $metadata?: { httpStatusCode?: number } })
-    .$metadata;
-  return metadata?.httpStatusCode === 404;
 }
 
 function messageFor(error: unknown): string {

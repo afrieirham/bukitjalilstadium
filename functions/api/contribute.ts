@@ -11,8 +11,6 @@ import { readJsonObject } from "../lib/request.ts";
 import { verifyTurnstile } from "../lib/turnstile.ts";
 import { json, missingConfiguration, type PagesContext } from "../lib/types.ts";
 
-export { pullRequestBody } from "../lib/pull-request-body.ts";
-
 const SUBMISSIONS_PER_HOUR = 5;
 const MAX_SUBMISSION_BODY_BYTES = 32 * 1024;
 const sectionIds = sections.map((section) => section.id);

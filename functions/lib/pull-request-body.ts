@@ -1,5 +1,8 @@
 import { photoUrl } from "../../app/lib/site.ts";
-import type { ValidatedSubmission } from "../../app/lib/submission.ts";
+import {
+  isPendingPhotoKey,
+  type ValidatedSubmission,
+} from "../../app/lib/submission.ts";
 import { inlineCode } from "./markdown.ts";
 
 export function pullRequestBody(
@@ -42,14 +45,39 @@ export function pullRequestBody(
 }
 
 /**
+ * The pending photo key shown for `Photo <n>` in a Contribution pull request
+ * body, if that preview line is still present. Used to reconcile a retried
+ * delete after the JSON file has already been pushed away.
+ */
+export function photoKeyFromPullRequestBody(
+  body: string,
+  photoNumber: number,
+): string | null {
+  if (!Number.isSafeInteger(photoNumber) || photoNumber < 1) return null;
+  const linePattern = new RegExp(
+    `^\\s*\\[!\\[Photo ${photoNumber}\\]\\(([^)]+)\\)\\]\\(([^)]+)\\)\\s*$`,
+    "m",
+  );
+  const match = linePattern.exec(body);
+  if (!match) return null;
+
+  const url = match[1];
+  const prefix = photoUrl("");
+  if (!url.startsWith(prefix)) return null;
+
+  const key = url.slice(prefix.length);
+  return isPendingPhotoKey(key) ? key : null;
+}
+
+/**
  * Removes a rejected photo's preview line and updates the photo count in a
  * Contribution pull request body. Matching is by the exact preview URL so a
  * caption that happens to mention the key is untouched. Running it twice with
- * the same count is a no-op.
+ * the same count is a no-op; a null key only updates the count.
  */
 export function updatePullRequestBodyForDelete(
   body: string,
-  deletedPhotoKey: string,
+  deletedPhotoKey: string | null,
   remainingCount: number,
 ): string {
   if (!Number.isSafeInteger(remainingCount) || remainingCount < 0) {
@@ -58,8 +86,9 @@ export function updatePullRequestBodyForDelete(
     );
   }
 
-  const url = photoUrl(deletedPhotoKey);
+  const url = deletedPhotoKey === null ? null : photoUrl(deletedPhotoKey);
   const isDeletedPreviewLine = (line: string): boolean => {
+    if (url === null) return false;
     const trimmed = line.trim();
     return (
       trimmed.startsWith("[![Photo ") &&
