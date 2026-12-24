@@ -1,0 +1,53 @@
+name: Contribution review actions
+
+# Reviewer commands on Contribution pull requests: `/rotate <n> ...` rewrites
+# the pending R2 photo in place, and `/delete <n>` removes the contribution
+# JSON from the PR head branch and updates the PR body. The comment body is
+# never put into a shell command; the action tool parses it from the event JSON.
+on:
+  issue_comment:
+    types: [created]
+
+concurrency:
+  group: contribution-actions-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+jobs:
+  contribution-action:
+    if: github.event.issue.pull_request != null && github.event.comment.user.type != 'Bot'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+          persist-credentials: true
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.29.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: tools/contribution-actions/pnpm-lock.yaml
+
+      - name: Install the contribution actions tool
+        working-directory: tools/contribution-actions
+        run: pnpm install --frozen-lockfile
+
+      - name: Apply the contribution review action
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+        run: node tools/contribution-actions/contribution-actions.ts

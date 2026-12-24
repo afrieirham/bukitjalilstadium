@@ -1,17 +1,17 @@
 import { sections } from "../../app/components/widget/seat-plan-data.ts";
-import { photoUrl } from "../../app/lib/site.ts";
 import {
   buildContributionFiles,
   validateSubmission,
   type SubmissionDraft,
-  type ValidatedSubmission,
 } from "../../app/lib/submission.ts";
 import { openContributionPullRequest } from "../lib/github.ts";
-import { inlineCode } from "../lib/markdown.ts";
+import { pullRequestBody } from "../lib/pull-request-body.ts";
 import { withinRateLimit } from "../lib/rate-limit.ts";
 import { readJsonObject } from "../lib/request.ts";
 import { verifyTurnstile } from "../lib/turnstile.ts";
 import { json, missingConfiguration, type PagesContext } from "../lib/types.ts";
+
+export { pullRequestBody } from "../lib/pull-request-body.ts";
 
 const SUBMISSIONS_PER_HOUR = 5;
 const MAX_SUBMISSION_BODY_BYTES = 32 * 1024;
@@ -116,45 +116,6 @@ export const onRequestPost = async ({
     );
   }
 };
-
-export function pullRequestBody(
-  submission: ValidatedSubmission,
-  submissionId: string,
-): string {
-  const photos = submission.photos
-    .map((key, index) => {
-      const url = photoUrl(key);
-      return `[![Photo ${index + 1}](${url})](${url})`;
-    })
-    .join("\n");
-
-  const details = [
-    submission.date ? `- Date: ${inlineCode(submission.date)}` : null,
-    submission.row ? `- Row: ${inlineCode(submission.row)}` : null,
-    submission.seat ? `- Seat: ${inlineCode(submission.seat)}` : null,
-    submission.contributor
-      ? `- Contributor: ${inlineCode(submission.contributor.name)}${
-          submission.contributor.href
-            ? ` (${inlineCode(submission.contributor.href)})`
-            : ""
-        }`
-      : "- Contributor: anonymous",
-  ]
-    .filter(Boolean)
-    .join("\n");
-
-  return [
-    `Contribution \`${submissionId}\` for **Section ${submission.section}**, ${submission.photos.length} photo(s).`,
-    "",
-    "Preview before merging (these links are public but unguessable):",
-    photos,
-    "",
-    details,
-    submission.caption ? `\n> ${inlineCode(submission.caption)}` : "",
-    "",
-    "Delete a photo's file to reject it, then squash-merge to publish the rest.",
-  ].join("\n");
-}
 
 function string(value: unknown): string {
   return typeof value === "string" ? value : "";
