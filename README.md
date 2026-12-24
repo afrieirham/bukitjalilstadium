@@ -24,7 +24,8 @@ accounts, no database, and no server at runtime for the public pages.
   directly to R2.
 - **GitHub pull request moderation** — each submission becomes one pull request
   with one JSON file per photo. Merging publishes, deleting files rejects
-  individual photos, and closing rejects the submission.
+  individual photos, `/delete <n>` and `/rotate <n>` commands let a reviewer
+  act from a PR comment, and closing rejects the submission.
 - **Publish-time watermarking** — a GitHub Action composites a tiled
   `BUKITJALILSTADIUM.COM` wordmark onto new photos when a Contribution merges,
   while keeping a pristine copy in a private originals bucket.
@@ -47,6 +48,7 @@ accounts, no database, and no server at runtime for the public pages.
 | Bot protection | Cloudflare Turnstile (`/api/config` serves the public site key; the secret stays server-side)              |
 | Moderation     | GitHub API opens pull requests against `main`; merging triggers a Pages rebuild                            |
 | Watermarking   | GitHub Actions + `tools/watermark/` (`sharp` + `@aws-sdk/client-s3` against R2's S3 API)                   |
+| Review actions | GitHub Actions + `tools/contribution-actions/` (`sharp` + `@aws-sdk/client-s3`; comment command parser)    |
 | Analytics      | Cloudflare Web Analytics (dashboard-injected) and self-hosted Umami (live host only)                       |
 
 ### How the pieces fit together
@@ -87,6 +89,8 @@ data/contributions/       committed moderation records (one JSON per photo)
 public/                   static assets: logo, social image, robots.txt, _routes.json, _headers
 scripts/                  tests, build helpers, credential/cutover wizards
 tools/watermark/          isolated sharp/AWS SDK watermarking tool
+tools/contribution-actions/ isolated sharp/AWS SDK review-action tool
+tools/tool-dependencies.d.ts  shared ambient declarations for the isolated tools
 docs/adr/                 architecture decision records
 wrangler.jsonc            Pages project config: R2/KV bindings and public vars
 package.json              app scripts and dependencies (repo root)
@@ -94,6 +98,8 @@ pnpm-lock.yaml            root pnpm lockfile
 pnpm-workspace.yaml       pnpm build-script approvals and supply-chain policy config
 tools/watermark/pnpm-lock.yaml    isolated watermark tool lockfile
 tools/watermark/pnpm-workspace.yaml  pnpm policy config for the watermark tool
+tools/contribution-actions/pnpm-lock.yaml    isolated review-action tool lockfile
+tools/contribution-actions/pnpm-workspace.yaml  pnpm policy config for the review-action tool
 ```
 
 ## Local development
@@ -129,11 +135,16 @@ through the handler modules and scripts.
 | `pnpm run format`     | Format with Prettier                                                                                            |
 | `pnpm audit`          | Audit dependencies for known vulnerabilities                                                                    |
 
-Watermark tool checks (separate install so `sharp` never enters the Pages
-build):
+Watermark and review-action tool checks (separate installs so `sharp` never
+enters the Pages build):
 
 ```bash
 cd tools/watermark
+pnpm install --frozen-lockfile
+pnpm audit
+pnpm exec node --input-type=module -e "import sharp from 'sharp'; import { S3Client } from '@aws-sdk/client-s3'; console.log('sharp', sharp.versions.sharp, 'S3Client', typeof S3Client)"
+
+cd ../contribution-actions
 pnpm install --frozen-lockfile
 pnpm audit
 pnpm exec node --input-type=module -e "import sharp from 'sharp'; import { S3Client } from '@aws-sdk/client-s3'; console.log('sharp', sharp.versions.sharp, 'S3Client', typeof S3Client)"
@@ -169,10 +180,10 @@ tokens, or secret keys.
 | `TURNSTILE_SECRET`     | Pages Secret / `.dev.vars`          | Server-side Turnstile siteverify secret                              |
 | `GITHUB_TOKEN`         | Pages Secret / `.dev.vars`          | Fine-grained GitHub token for opening PRs and authenticating cleanup |
 | `GITHUB_API`           | Optional environment override       | Defaults to `https://api.github.com`; useful for stubs/tests         |
-| `R2_ACCOUNT_ID`        | GitHub Actions secret / `.dev.vars` | Cloudflare account ID for the watermark Action                       |
+| `R2_ACCOUNT_ID`        | GitHub Actions secret / `.dev.vars` | Cloudflare account ID for the watermark and review-action Actions    |
 | `R2_ACCESS_KEY_ID`     | GitHub Actions secret / `.dev.vars` | R2 S3 API access key                                                 |
 | `R2_SECRET_ACCESS_KEY` | GitHub Actions secret / `.dev.vars` | R2 S3 API secret                                                     |
-| `R2_BUCKET`            | GitHub Actions secret / `.dev.vars` | Public photos bucket for watermarking                                |
+| `R2_BUCKET`            | GitHub Actions secret / `.dev.vars` | Public photos bucket for watermarking and review rotations           |
 | `R2_ORIGINALS_BUCKET`  | GitHub Actions secret / `.dev.vars` | Private bucket for pristine originals                                |
 
 Interactive wizards help set these up without hand-editing secret values:
@@ -216,9 +227,56 @@ dynamic.
      rebuild, and the photos appear on the Section page and in photo credits.
    - **Publish some of it:** delete the JSON files for the photos to reject,
      then squash-merge. Deleting a file rejects that photo.
+   - **Rotate a photo before publishing:** comment `/rotate <n> left`,
+     `/rotate <n> right` (90°), or `/rotate <n> 180` on the pull request. CI
+     downloads the pending R2 object, rotates the pixels with `sharp`, and
+     overwrites the same key with `Cache-Control: no-store` so the preview
+     refreshes in place.
+   - **Reject a photo from a comment:** comment `/delete <n>`. CI removes
+     `data/contributions/<id>/photo-<n>.json`, commits and pushes the removal to
+     the PR head branch, removes the unreferenced pending R2 object, and updates
+     the preview list and photo count in the PR body.
+   - **Apply several actions at once:** put up to 10 commands on separate
+     lines in one comment; blank lines are ignored and CRLF is normalised:
+
+     ```text
+     /rotate 1 right
+     /rotate 3 right
+     /delete 2
+     ```
+
+     A comment with no line starting with `/` is treated as ordinary prose and
+     ignored. If any line starts with `/`, every non-empty line must be a valid
+     command or the whole comment is rejected with a usage reply and no side
+     effects. Commands run in written order; the first failed command stops the
+     rest, and one concise result comment lists what succeeded, failed and was
+     skipped. Deleting the same photo twice in one comment treats the later
+     delete as already done. Handled failures and rejections mark the comment
+     `confused`; unexpected infrastructure errors fail the workflow with `eyes`
+     left in progress so a rerun can resume from the per-position markers.
+
    - **Reject all of it:** close the pull request without merging.
-4. The pull request and its merge history are the audit trail. Rejected photos
-   remain in R2 until the cleanup endpoint sweeps them.
+
+   The `<n>` in a command is the file index in
+   `data/contributions/<id>/photo-<n>.json`. Commands only run on same-repo
+   `contribution/*` pull requests from a commenter with write/admin permission
+   (or the repo owner); bots, ordinary comments and other PRs are ignored.
+   Each authorized command comment gets an `eyes` reaction while in progress,
+   `rocket` only when every command succeeds, and `confused` when rejected or
+   any command fails (the initial `eyes` remains alongside the terminal
+   reaction). Each command position is idempotent via R2 metadata
+   markers for rotations and git commit markers for deletes, so workflow
+   retries skip completed commands, reconcile partial deletes, and never
+   rotate twice. Malformed comments from an authorized reviewer receive a
+   short usage reply and cause no side effects; comment text is parsed as data
+   and never interpolated into a shell. GitHub keeps only one pending run per
+   concurrency group, so wait for the terminal reaction before posting the next
+   command; a superseded queued run was never applied and can be re-commented.
+
+4. The pull request and its merge history are the audit trail. Photos rejected
+   with `/delete` are removed from R2 immediately; photos rejected by editing
+   or closing the pull request remain in R2 until the cleanup endpoint sweeps
+   them.
 
 ### Cleanup sweep
 
@@ -242,6 +300,9 @@ The pull request decides each pending photo's fate:
 | Merged                          | Published photos kept; photos removed from the PR deleted after a deploy grace period |
 | No pull request knows the photo | Deleted once older than `olderThanDays` (default 30)                                  |
 
+Photos rejected with `/delete` are removed immediately (the sweep is the
+fallback if R2 cleanup fails).
+
 `staleAfterDays` (default 14) reports open submissions waiting too long for
 triage; it never acts on them.
 
@@ -256,6 +317,21 @@ triage; it never acts on them.
   with `sharp`, and writes the marked image back to the same R2 key with
   immutable cache headers and a `watermarked: v1` metadata marker for
   idempotent re-runs. Legacy `seats/*` photos are never touched.
+- **Review actions:** `.github/workflows/contribution-actions.yml` listens for
+  new `issue_comment` events on pull requests. A dependency-free preflight uses
+  the pure parser and GitHub API to skip ordinary comments, non-Contribution
+  PRs, bots and unauthorized commenters before installing anything. Then it
+  checks out trusted default-branch code without persisting credentials,
+  installs `tools/contribution-actions`, and parses up to 10 command lines
+  with `scripts/contribution-actions.ts`. For `/rotate` it rewrites the pending
+  R2 object in place, preserving content type and `no-store` caching and
+  recording `<commentId>:<ordinal>` markers in object metadata so retries never
+  rotate twice; `/delete` uses a temporary PR-head worktree to `git rm`,
+  commit (with a matching `Contribution-Action` marker), push, delete the
+  pending object and update the PR body. Commands run in written order, stop at
+  the first failure, and post one result summary; `eyes` marks work in progress,
+  `rocket` means all succeeded, `confused` means rejected/any failed, and a
+  per-PR concurrency group serializes comments. See ADR 0006.
 - **Analytics:** Cloudflare Web Analytics is enabled on the Pages project and
   injects its beacon on production only. Umami (`analytics.afrieirham.com`) is
   loaded by `app/components/widget/analytics.tsx` after hydration and only on
@@ -291,10 +367,15 @@ Security controls in place:
   script/style CSP is intentionally not set so Turnstile, Cloudflare Web
   Analytics, Umami, and the inline theme bootstrap continue to work.
 - **Secrets and workflow hygiene:** secret values live only in Cloudflare
-  Secrets, `.dev.vars` (ignored), and GitHub Actions secrets; the watermark
-  workflow uses `permissions: contents: read` and does not persist checkout
-  credentials. Only public identifiers (site key, bucket/namespace IDs, repo
-  name) are committed.
+  Secrets, `.dev.vars` (ignored), and GitHub Actions secrets. The watermark
+  workflow uses `permissions: contents: read`; the contribution-actions
+  workflow needs `contents: write`, `pull-requests: write` and `issues: write`
+  to push branch updates and reply. Neither persists checkout credentials:
+  the review-action tool passes `GITHUB_TOKEN` to its git commands only for the
+  action process, gates `pnpm install` behind a preflight authorization check,
+  runs trusted default-branch code, never uses `pull_request_target`, and reads
+  comment text only as parsed data. Only public identifiers (site key,
+  bucket/namespace IDs, repo name) are committed.
 
 Dependency audit status (2026-12-17): `pnpm audit` reports **0 vulnerabilities**
 at the repository root and **0 vulnerabilities** in `tools/watermark/` (down
@@ -302,12 +383,14 @@ from 41 — 3 critical, 20 high, 18 moderate — and 2 — 1 high, 1 moderate �
 respectively). Key updates include React Router 8.5.5, Vite 8.4.4, Wrangler
 4.175.0, Tailwind CSS 4.3.5, ESLint 10.17.0, typescript-eslint 8.76.0, shadcn
 4.24.1 (with patched `zod`/`ts-morph`), `sharp` 0.35.6 in the watermark tool,
-and `@aws-sdk/client-s3` 3.1192.0. Dependencies are managed with pnpm 12.29.0
-and frozen lockfiles at the root and in `tools/watermark`.
+and `@aws-sdk/client-s3` 3.1192.0. `tools/contribution-actions/` also audits at
+**0 vulnerabilities** with the same two locked dependencies. Dependencies are
+managed with pnpm 12.29.0 and frozen lockfiles at the root and in both tools.
 
 Run the audit locally with:
 
 ```bash
 pnpm audit
 cd tools/watermark && pnpm audit
+cd ../contribution-actions && pnpm audit
 ```

@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 
+import { isPendingPhotoKey } from "../app/lib/submission.ts";
 import {
-  isPendingPhotoKey,
   photoKeysFromContributions,
   planWatermarks,
   WATERMARK_OPACITY,

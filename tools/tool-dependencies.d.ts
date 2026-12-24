@@ -1,10 +1,11 @@
 /**
- * Minimal declarations for the watermark tool's isolated runtime dependencies.
+ * Minimal declarations for the isolated CI tool runtime dependencies.
  *
- * They are installed only under `tools/watermark` so `sharp`'s native binary
- * never enters the Pages build, and the root TypeScript project therefore
- * cannot resolve their shipped types from the root `node_modules`. These
- * declarations cover exactly the API surface `watermark.ts` uses.
+ * `sharp` and `@aws-sdk/client-s3` are installed only under `tools/<tool>` so
+ * sharp's native binary never enters the Pages build, and the root TypeScript
+ * project cannot resolve their shipped types from the root `node_modules`.
+ * These declarations cover exactly the API surfaces the watermark and
+ * contribution-actions tools use.
  */
 
 declare module "sharp" {
@@ -25,6 +26,7 @@ declare module "sharp" {
 
   interface Sharp {
     metadata(): Promise<SharpMetadata>;
+    rotate(angle: number): Sharp;
     composite(images: SharpComposite[]): Sharp;
     toFormat(format: "jpeg" | "png", options?: SharpFormatOptions): Sharp;
     toBuffer(): Promise<Buffer>;
@@ -53,6 +55,8 @@ declare module "@aws-sdk/client-s3" {
     Body?: {
       transformToByteArray(): Promise<Uint8Array>;
     };
+    ContentType?: string;
+    Metadata?: Record<string, string>;
   }
 
   export interface HeadObjectInput {
@@ -76,7 +80,12 @@ declare module "@aws-sdk/client-s3" {
     Body: Buffer;
     ContentType: string;
     CacheControl: string;
-    Metadata: Record<string, string>;
+    Metadata?: Record<string, string>;
+  }
+
+  export interface DeleteObjectInput {
+    Bucket: string;
+    Key: string;
   }
 
   export class GetObjectCommand {
@@ -99,10 +108,17 @@ declare module "@aws-sdk/client-s3" {
     constructor(input: PutObjectInput);
   }
 
+  export class DeleteObjectCommand {
+    readonly __commandType: "DeleteObject";
+    constructor(input: DeleteObjectInput);
+  }
+
   export class S3Client {
     constructor(config: S3ClientConfig);
     send(command: GetObjectCommand): Promise<GetObjectOutput>;
     send(command: HeadObjectCommand): Promise<HeadObjectOutput>;
-    send(command: CopyObjectCommand | PutObjectCommand): Promise<unknown>;
+    send(
+      command: CopyObjectCommand | PutObjectCommand | DeleteObjectCommand,
+    ): Promise<unknown>;
   }
 }

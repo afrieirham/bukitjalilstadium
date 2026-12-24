@@ -8,6 +8,7 @@
  * Node 22.18+ type stripping.
  */
 
+import { isPendingPhotoKey } from "../app/lib/submission.ts";
 import { WORDMARK_PATH, WORDMARK_UNITS_PER_EM } from "./watermark-wordmark.ts";
 
 /** The tiled wordmark drawn across every new photo. */
@@ -20,17 +21,8 @@ export const WATERMARK_OPACITY = 0.1;
 export const WATERMARKED_METADATA_KEY = "watermarked";
 export const WATERMARKED_METADATA_VALUE = "v1";
 
-// The shape the contribute form accepts (app/lib/submission.ts). Only keys
-// this site uploaded through the form may be watermarkable, which is what keeps
-// the legacy `seats/*` photos out of reach.
-const PENDING_PHOTO_KEY = /^pending\/[0-9a-f-]{36}\.(jpg|png)$/;
-
 export interface WatermarkContribution {
   photo?: unknown;
-}
-
-export function isPendingPhotoKey(key: unknown): key is string {
-  return typeof key === "string" && PENDING_PHOTO_KEY.test(key);
 }
 
 /**
