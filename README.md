@@ -250,9 +250,11 @@ dynamic.
      valid command or the whole comment is rejected with a usage reply and no
      side effects. Commands run in written order; the first failed command
      stops the rest, and one concise result comment lists what succeeded,
-     failed and was skipped. Handled failures and rejections mark the comment
-     `confused`; unexpected infrastructure errors fail the workflow with `eyes`
-     left in progress so a rerun can resume from the per-position markers.
+     failed and was skipped. Deleting the same photo twice in one comment
+     treats the later delete as already done. Handled failures and rejections
+     mark the comment `confused`; unexpected infrastructure errors fail the
+     workflow with `eyes` left in progress so a rerun can resume from the
+     per-position markers.
 
    - **Reject all of it:** close the pull request without merging.
 
@@ -262,7 +264,8 @@ dynamic.
    (or the repo owner); bots, ordinary comments and other PRs are ignored.
    Each authorized command comment gets an `eyes` reaction while in progress,
    `rocket` only when every command succeeds, and `confused` when rejected or
-   any command fails. Each command position is idempotent via R2 metadata
+   any command fails (the initial `eyes` remains alongside the terminal
+   reaction). Each command position is idempotent via R2 metadata
    markers for rotations and git commit markers for deletes, so workflow
    retries skip completed commands, reconcile partial deletes, and never
    rotate twice. Malformed comments from an authorized reviewer receive a

@@ -124,17 +124,22 @@ type ContextFor<Command extends ContributionCommand> = Omit<
 > & { command: Command };
 type CommandPosition = Pick<ActionContext, "command" | "ordinal">;
 
-interface CommandOutcome {
+interface CommandOutcomeSuccess {
+  kind: "succeeded";
   report: CommandReport;
-  reason?: string;
   rotate?: { photo: number; direction: RotationDirection };
   delete?: {
     photo: number;
     photoKey: string | null;
     remainingPhotoCount: number;
   };
-  unexpectedError?: unknown;
 }
+
+type CommandOutcome =
+  | CommandOutcomeSuccess
+  | { kind: "failed"; report: CommandReport; reason: string }
+  | { kind: "unexpected"; report: CommandReport; error: unknown }
+  | { kind: "skipped"; report: CommandReport };
 
 export async function runContributionAction(
   payload: unknown,
@@ -145,7 +150,8 @@ export async function runContributionAction(
     deps.github,
     deps.repository,
   );
-  if (gate.status === "ignored") return ignored(gate.reason);
+  if (gate.status === "ignored")
+    return { status: "ignored", reason: gate.reason };
 
   const { event, parsed, pr, claimState } = gate;
   if (claimState === "new") {
@@ -196,7 +202,7 @@ export async function runContributionAction(
       const ordinal = index + 1;
       const command = parsed.commands[index];
       if (stopped) {
-        outcomes.push(skipped(command, ordinal));
+        outcomes.push(skipped({ command, ordinal }));
         continue;
       }
 
@@ -204,21 +210,23 @@ export async function runContributionAction(
       try {
         outcome = await executeCommand({ ...base, command, ordinal });
       } catch (error) {
-        outcome = unexpected(command, ordinal, error);
+        outcome = unexpected({ command, ordinal }, error);
       }
       outcomes.push(outcome);
-      if (outcome.report.status !== "succeeded") stopped = true;
+      if (outcome.kind !== "succeeded") stopped = true;
     }
 
-    const unexpectedError = outcomes.find(
-      (outcome) => outcome.unexpectedError !== undefined,
-    )?.unexpectedError;
     // Unexpected infrastructure errors leave only the eyes claim so a workflow
     // rerun resumes from the per-ordinal markers instead of being terminal.
-    if (unexpectedError !== undefined) throw unexpectedError;
+    const unexpectedOutcome = outcomes.find(
+      (outcome) => outcome.kind === "unexpected",
+    );
+    if (unexpectedOutcome?.kind === "unexpected") {
+      throw unexpectedOutcome.error;
+    }
 
     const allSucceeded = outcomes.every(
-      (outcome) => outcome.report.status === "succeeded",
+      (outcome) => outcome.kind === "succeeded",
     );
     await deps.github.postComment(pr.number, formatResultComment(outcomes));
     await deps.github.react(
@@ -228,13 +236,16 @@ export async function runContributionAction(
 
     if (parsed.commands.length === 1) {
       const outcome = outcomes[0];
-      if (outcome.report.status === "succeeded" && outcome.rotate) {
+      if (outcome.kind === "succeeded" && outcome.rotate) {
         return { status: "rotated", ...outcome.rotate };
       }
-      if (outcome.report.status === "succeeded" && outcome.delete) {
+      if (outcome.kind === "succeeded" && outcome.delete) {
         return { status: "deleted", ...outcome.delete };
       }
-      return { status: "rejected", reason: outcome.reason ?? "command-failed" };
+      return {
+        status: "rejected",
+        reason: outcome.kind === "failed" ? outcome.reason : "command-failed",
+      };
     }
 
     if (allSucceeded) {
@@ -259,6 +270,16 @@ async function executeCommand(context: ActionContext): Promise<CommandOutcome> {
     );
     if (command.kind === "delete" && removalOrdinal === ordinal) {
       return reconcileDelete({ ...context, command }, path);
+    }
+    if (
+      command.kind === "delete" &&
+      removalOrdinal !== null &&
+      removalOrdinal < ordinal
+    ) {
+      return succeeded(
+        context,
+        `Photo ${command.photo} was already deleted earlier in this comment.`,
+      );
     }
     if (
       command.kind === "rotate" &&
@@ -401,9 +422,10 @@ async function finishDelete(
 function succeeded(
   context: CommandPosition,
   message: string,
-  data: Pick<CommandOutcome, "rotate" | "delete"> = {},
+  data: Pick<CommandOutcomeSuccess, "rotate" | "delete"> = {},
 ): CommandOutcome {
   return {
+    kind: "succeeded",
     report: {
       ordinal: context.ordinal,
       command: context.command,
@@ -420,6 +442,7 @@ function failed(
   reason: string,
 ): CommandOutcome {
   return {
+    kind: "failed",
     report: {
       ordinal: context.ordinal,
       command: context.command,
@@ -430,35 +453,28 @@ function failed(
   };
 }
 
-function unexpected(
-  command: ContributionCommand,
-  ordinal: number,
-  error: unknown,
-): CommandOutcome {
+function unexpected(position: CommandPosition, error: unknown): CommandOutcome {
   return {
+    kind: "unexpected",
     report: {
-      ordinal: ordinal,
-      command,
+      ordinal: position.ordinal,
+      command: position.command,
       status: "failed",
       message: "The command failed unexpectedly; see the workflow logs.",
     },
-    reason: "execution-error",
-    unexpectedError: error,
+    error,
   };
 }
 
-function skipped(
-  command: ContributionCommand,
-  ordinal: number,
-): CommandOutcome {
+function skipped(position: CommandPosition): CommandOutcome {
   return {
+    kind: "skipped",
     report: {
-      ordinal: ordinal,
-      command,
+      ordinal: position.ordinal,
+      command: position.command,
       status: "skipped",
       message: "Not run after an earlier command failed.",
     },
-    reason: "skipped",
   };
 }
 
@@ -511,10 +527,6 @@ function appliedCommandTokens(value: string | undefined): string[] {
 
 function rotationLabel(direction: RotationDirection): string {
   return direction === "180" ? "180°" : `90° ${direction}`;
-}
-
-function ignored(reason: string): ContributionActionResult {
-  return { status: "ignored", reason };
 }
 
 async function bestEffort(run: () => Promise<void>): Promise<void> {

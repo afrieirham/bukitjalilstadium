@@ -968,6 +968,32 @@ test("an unexpected mid-list error leaves eyes and a rerun resumes from complete
   expect(fixture.github.reactions).toEqual(["rocket"]);
 });
 
+test("duplicate delete of the same photo in one comment succeeds idempotently", async () => {
+  const fixture = setup({
+    pr: pullRequest({ body: bodyForTwoPhotos() }),
+  });
+
+  const result = await runContributionAction(
+    commentPayload("/delete 1\n/delete 1"),
+    fixture.deps,
+  );
+
+  expect(result).toMatchObject({
+    status: "applied",
+    reports: [
+      { ordinal: 1, status: "succeeded" },
+      { ordinal: 2, status: "succeeded" },
+    ],
+  });
+  expect(fixture.workspace.removed).toEqual([PATH_1]);
+  expect(fixture.storage.deletes).toEqual([KEY_A]);
+  expect(fixture.github.bodyUpdates).toHaveLength(1);
+  expect(fixture.github.comments[0]).toContain(
+    "Photo 1 was already deleted earlier in this comment.",
+  );
+  expect(fixture.github.reactions).toEqual(["rocket"]);
+});
+
 test("delete reconciliation after a push resumes remaining commands and updates body once", async () => {
   const bodyAfterFirst = updatePullRequestBodyForDelete(
     bodyForPhotos([KEY_A, KEY_B]),

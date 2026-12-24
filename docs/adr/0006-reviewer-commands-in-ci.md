@@ -37,16 +37,17 @@ update the body sequentially with fresh fetches.
 
 An `eyes` reaction marks a comment in progress before any side effect, and a
 terminal `rocket` (all commands succeeded) or `confused` (rejected/usage or any
-handled command failure) reaction marks it complete. A retry that sees only
-`eyes` resumes the command list safely, skipping positions already applied; a
-workflow rerun that sees a terminal reaction does nothing. Unexpected
-infrastructure errors fail the workflow without posting the terminal summary or
-reaction, leaving `eyes` so a rerun resumes from the per-position markers. A
-concurrency group per pull request serializes comments so two actions cannot
-race; GitHub keeps only one pending run per group, so wait for the terminal
-reaction before posting the next command (a superseded queued command was
-never applied and can be re-commented). A dependency-free preflight checks the
-parser, PR and commenter permission before the workflow installs dependencies.
+handled command failure) reaction marks it complete; the initial `eyes`
+remains alongside that terminal reaction. A retry that sees only `eyes` resumes
+the command list safely, skipping positions already applied; a workflow rerun
+that sees a terminal reaction does nothing. Unexpected infrastructure errors
+fail the workflow without posting the terminal summary or reaction, leaving
+`eyes` so a rerun resumes from the per-position markers. A concurrency group
+per pull request serializes comments so two actions cannot race; GitHub keeps
+only one pending run per group, so wait for the terminal reaction before
+posting the next command (a superseded queued command was never applied and
+can be re-commented). A dependency-free preflight checks the parser, PR and
+commenter permission before the workflow installs dependencies.
 
 ## Considered Options
 
@@ -91,6 +92,8 @@ parser, PR and commenter permission before the workflow installs dependencies.
   a failed position stops later positions and marks the reaction `confused`
   even if earlier positions succeeded. The summary names the failed command and
   the skipped ones so the reviewer can re-comment the corrected remainder.
+  Deleting the same photo twice in one comment treats the second delete as
+  already done rather than failing the list.
 - The workflow runs `pnpm install` only after a dependency-free preflight
   confirms a parsed slash command, an open same-repo Contribution PR and a
   write/admin or owner commenter. Checkout credentials are not persisted, so
