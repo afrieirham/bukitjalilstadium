@@ -1,4 +1,5 @@
-import { photoUrl } from "../../app/lib/site.ts";
+import { sectionSlug } from "../../app/lib/contributions.ts";
+import { photoUrl, SITE_URL } from "../../app/lib/site.ts";
 import {
   isPendingPhotoKey,
   type ValidatedSubmission,
@@ -35,8 +36,11 @@ export function pullRequestBody(
     .filter(Boolean)
     .join("\n");
 
+  const sectionUrl = `${SITE_URL}/${encodeURIComponent(sectionSlug(submission.section))}`;
+
   return [
     `Contribution \`${contributionId}\` for **Section ${submission.section}**, ${submission.photos.length} photo(s).`,
+    `[Check Section ${submission.section} on bukitjalilstadium.com](${sectionUrl})`,
     "",
     "Preview before merging (these links are public but unguessable):",
     photos,
