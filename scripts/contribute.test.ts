@@ -1,6 +1,11 @@
 import { expect, test } from "vitest";
 
-import { pullRequestBody } from "../functions/lib/pull-request-body.ts";
+import {
+  pullRequestBody,
+  pullRequestBodyHasPhotoCount,
+  updatePullRequestBodyForDelete,
+} from "../functions/lib/pull-request-body.ts";
+import { parseContributionBody } from "./contribution-notification.ts";
 
 const KEY = "pending/11111111-1111-4111-8111-111111111111.jpg";
 
@@ -86,4 +91,61 @@ test("numbers each embedded photo in order and keeps the rest of the body", () =
   expect(body).toContain("- Seat: `8`");
   expect(body).toContain("- Contributor: `Aisyah`");
   expect(body).toContain("> `view from row 12`");
+});
+
+test("links the live section page on its own line under the heading", () => {
+  const body = pullRequestBody(
+    {
+      section: "321",
+      photos: [KEY],
+      date: "2026-08-29",
+      caption: null,
+      row: "12",
+      seat: "8",
+      contributor: null,
+    },
+    "c-test1234",
+  );
+
+  const lines = body.split("\n");
+  expect(lines[0]).toBe(
+    "Contribution `c-test1234` for **Section 321**, 1 photo(s).",
+  );
+  expect(lines[1]).toBe(
+    "[Check Section 321 on bukitjalilstadium.com](https://bukitjalilstadium.com/321)",
+  );
+  expect(pullRequestBodyHasPhotoCount(body)).toBe(true);
+  expect(parseContributionBody(body)).toMatchObject({
+    contributionId: "c-test1234",
+    section: "321",
+    photoCount: 1,
+  });
+
+  const updated = updatePullRequestBodyForDelete(body, KEY, 0);
+  expect(updated.split("\n")[0]).toContain("0 photo(s).");
+  expect(updated.split("\n")[1]).toBe(lines[1]);
+});
+
+test("uses the hyphenated section slug in the live section link", () => {
+  const body = pullRequestBody(
+    {
+      section: "201A/B",
+      photos: [KEY],
+      date: null,
+      caption: null,
+      row: null,
+      seat: null,
+      contributor: null,
+    },
+    "c-test1234",
+  );
+
+  expect(body.split("\n")[1]).toBe(
+    "[Check Section 201A/B on bukitjalilstadium.com](https://bukitjalilstadium.com/201A-B)",
+  );
+  expect(parseContributionBody(body)).toMatchObject({
+    contributionId: "c-test1234",
+    section: "201A/B",
+    photoCount: 1,
+  });
 });
